@@ -1,6 +1,6 @@
 # Playback verification
 
-Run the dawt scenario suite and build the booth before starting a live test.
+From the repository root, run the same fixture tests and Pixel Streaming build as CI.
 
 ```sh
 npm --prefix web/src ci
@@ -18,7 +18,7 @@ Run `./setup`, `.venv/bin/python scripts/test-python.py`, and `npm test` from an
 | Searches, queues, or reorders records before or during playback | dawt sends exact recording IDs and routes live insertions through Afterhours. |
 | Uses Mix Now, Take Over, or Stop | The booth binds Mix Now to the current session and sends the requested native transport action. |
 | Starts a set through Talk, checks progress, asks Dot to stop, or closes Talk | dawt forwards the operation over the Afterhours Talk and agent routes. Closing releases the peer. |
-| Plays through a late handoff, a changed deck, or a stalled audio clock | Afterhours uses verified cues when they are ready and declines unverified transport. Recovery and finite-set cases run in the engine suite. |
+| Reads a redirected or oversized control-state response | The booth reports a failed state read. |
 | Moves from an outgoing record to an incoming one while the next queue revision is pending | Up Next keeps its space, uses staged record metadata, and updates when Afterhours commits a track. |
 | Listens to the VirtualDJ stream and hears a reply from Dot | dawt’s audio worklet renders stereo samples, drops stale buffers when the stream changes, and restores music volume when the reply ends. |
 

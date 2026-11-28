@@ -1,4 +1,4 @@
-name: Playback checks
+name: Booth tests and Pixel Streaming build
 
 on:
   push:
