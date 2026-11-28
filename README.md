@@ -1,9 +1,3 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dawt-cover-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/dawt-cover-light.png">
-  <img alt="dawt — A real-time DJ character and browser booth" src="docs/images/dawt-cover-light.png">
-</picture>
-
 # dawt
 
 Dawt is a WebGL DJ booth. Three.js renders Dot, the record crates, lighting, and camera moves directly in the browser. Dot follows the beat and reacts as [Afterhours](https://github.com/robertschultz/afterhours) searches for records, builds the queue, and mixes in VirtualDJ.

@@ -2,6 +2,8 @@
 
 This version renders the stage in Unreal Engine and streams it to the browser with Pixel Streaming.
 
+![Dawt in the warehouse DJ booth](../docs/images/dawt-warehouse.jpg)
+
 ## Quick start
 
 On macOS, install Unreal Engine 5.8, Xcode, Node.js 24, and Python 3. Open
