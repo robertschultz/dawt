@@ -25,5 +25,6 @@ jobs:
           cache: npm
           cache-dependency-path: web/src/package-lock.json
       - run: npm ci
+      - run: python3 -m unittest discover -s ../../tests
       - run: npm test
       - run: npm run build

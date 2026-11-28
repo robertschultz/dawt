@@ -56,12 +56,12 @@ private final class Capture {
 
     func start() throws {
         guard let application = NSRunningApplication.runningApplications(withBundleIdentifier: virtualDJ).first else {
-            throw CaptureError("VirtualDJ must be open to send its audio to Dot Afterhours.")
+            throw CaptureError("VirtualDJ must be open to send its audio to Hyphy Stage.")
         }
         let process = try processObject(application.processIdentifier)
         let description = CATapDescription(stereoMixdownOfProcesses: [process])
         description.uuid = UUID()
-        description.name = "Dot Afterhours VirtualDJ audio"
+        description.name = "Hyphy Stage VirtualDJ audio"
         description.isPrivate = true
         description.muteBehavior = .unmuted
         try check(AudioHardwareCreateProcessTap(description, &tap), "Create the VirtualDJ process tap")
@@ -81,7 +81,7 @@ private final class Capture {
         let tapUID = try stringProperty(tap, kAudioTapPropertyUID, "Read the VirtualDJ tap UID")
         let configuration: [String: Any] = [
             kAudioAggregateDeviceUIDKey: UUID().uuidString,
-            kAudioAggregateDeviceNameKey: "Dot Afterhours VirtualDJ input",
+            kAudioAggregateDeviceNameKey: "Hyphy Stage VirtualDJ input",
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceIsStackedKey: false,
             kAudioAggregateDeviceTapAutoStartKey: true,
@@ -179,7 +179,7 @@ private final class Capture {
     deinit { stop() }
 }
 
-guard #available(macOS 14.2, *) else { fatalError("Dot Afterhours audio requires macOS 14.2 or newer.") }
+guard #available(macOS 14.2, *) else { fatalError("Hyphy Stage audio requires macOS 14.2 or newer.") }
 private let capture = Capture()
 do {
     if Bundle.main.bundleURL.pathExtension == "app" {

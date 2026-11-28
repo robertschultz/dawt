@@ -165,7 +165,7 @@ void ADotShowMode::BeginPlay()
         StudioMaterial = UMaterialInstanceDynamic::Create(Solid, this);
     ApplyStage();
     BuildBooth();
-    AudioSocket = FUdpSocketBuilder(TEXT("Dot Afterhours PCM"))
+    AudioSocket = FUdpSocketBuilder(TEXT("Hyphy Stage PCM"))
         .AsNonBlocking().BoundToEndpoint(FIPv4Endpoint(FIPv4Address(127,0,0,1),8177))
         .WithReceiveBufferSize(128*1024);
     UE_LOG(LogTemp, Display, TEXT("DOT_MASTER_RECEIVER ready=%d"), AudioSocket != nullptr);

@@ -1,5 +1,5 @@
 {
-  "name": "dawt-web",
+  "name": "hyphy-stage-web",
   "private": true,
   "scripts": {
     "build": "node build.mjs",

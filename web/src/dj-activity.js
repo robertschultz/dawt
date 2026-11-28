@@ -34,7 +34,7 @@ export function liveScan(dig,now=Date.now()/1000){
 }
 
 export function resolveActivity({isNative,state,agent,nativeError,operation,frame,next,selection,gesture,recent,ramp,voiceWork,talkPhase}) {
-  if(isNative&&nativeError)return item('Afterhours needs attention',nativeError);
+  if(isNative&&nativeError)return item('Hyphy Engine needs attention',nativeError);
   if(operation&&operations[operation.name])return item(operations[operation.name],operation.detail,true);
   if(state?.phase==='mixing'||frame.mixing){
     const target=state?.blendTitle||next?.title;
@@ -51,9 +51,9 @@ export function resolveActivity({isNative,state,agent,nativeError,operation,fram
     if(search?.status==='error')return item('Crate search paused',search.message);
     if(state.tempo?.status==='ramping'){
       const target=bpm(state.tempo.targetBpm);
-      return item('Adjusting tempo',target?`Moving toward ${target}`:'Afterhours is changing deck speed',true);
+      return item('Adjusting tempo',target?`Moving toward ${target}`:'Hyphy Engine is changing deck speed',true);
     }
-    if(state.phase==='error')return item('Afterhours needs attention',state.message);
+    if(state.phase==='error')return item('Hyphy Engine needs attention',state.message);
     if(state.startup?.status==='handoff-held')return item('Next handoff on hold',state.message);
     if(['queued','analyzing'].includes(state.analysis?.status))
       return item('Preparing the next track',state.analysis.message,true);
