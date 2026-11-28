@@ -242,13 +242,13 @@ async function nativeAction(payload, reaction) {
   updateButtons();
   try {
     const response=await fetch('/dj-native',{method:'POST',headers:{
-      'Content-Type':'application/json','X-Dot-Afterhours':'1'
+      'Content-Type':'application/json','X-Dot-Hyphy Engine':'1'
     },body:JSON.stringify(payload)});
     const state=await response.json();
-    if(!response.ok) throw Error(state.error||'Afterhours declined the action');
+    if(!response.ok) throw Error(state.error||'Hyphy Engine declined the action');
     if(reaction)mark(reaction);
     nativeState=state;
-    notice(state.message || 'Afterhours accepted the action');
+    notice(state.message || 'Hyphy Engine accepted the action');
     renderLibrary();
   } catch(error){
     nativeError=error.message;
@@ -314,7 +314,7 @@ function updateButtons() {
   transport.textContent=running?'Stop set':'Start set';
   pacing.disabled=busy||running;
   mix.disabled=busy||!livePlay||!nativeState?.canMixNow;
-  mix.title=mix.disabled?'Afterhours enables early mixing when the next deck is cued.':'Mix into the next record';
+  mix.title=mix.disabled?'Hyphy Engine enables early mixing when the next deck is cued.':'Mix into the next record';
   renderQueue();
 }
 transport.addEventListener('click',()=>{
@@ -335,7 +335,7 @@ async function pollNative() {
     const response=await fetch('/dj-native',{cache:'no-store'});
     const data=await response.json();
     const current=data.program;
-    if(!response.ok||!data.state)throw Error('Afterhours engine offline. Launch Dot Afterhours to start it.');
+    if(!response.ok||!data.state)throw Error('Hyphy Engine offline. Launch Hyphy Stage to start it.');
     nativeState=data.state;
     if(current?.playing&&!follow?.program?.playing)mark('play');
     else if(follow?.program?.playing&&!current?.playing)mark('pause');
@@ -356,8 +356,8 @@ async function pollNative() {
       const searching=['queued','searching','reading','done','error'].includes(nativeState.search?.status) &&
         (nativeState.phase==='discovering'||nativeState.search.status==='error');
       notice(searching?nativeState.search.message:nativeState.connected?
-        nativeState.message||'Afterhours connected • search the Beatport crate':
-        'Afterhours is running • waiting for VirtualDJ readings');
+        nativeState.message||'Hyphy Engine connected • search the Beatport crate':
+        'Hyphy Engine is running • waiting for VirtualDJ readings');
     }
     updateButtons();
   } catch(error) {
@@ -474,7 +474,7 @@ function tick() {
     const activity=resolveActivity({isNative:true,state:nativeState,agent,operation,frame,next,
       nativeError:clock-nativeErrorAt<6000?nativeError:'',gesture,recent:clock-gestureAt<1600,
       voiceWork:talk?.workPhase,talkPhase:talk?.phase});
-    const title=activity.title||(frame.playing?'Playing':nativeState?'Waiting for playback':'Connecting to Afterhours');
+    const title=activity.title||(frame.playing?'Playing':nativeState?'Waiting for playback':'Connecting to Hyphy Engine');
     const from=nativeState?.blendFrom, to=nativeState?.blendTitle;
     const detail=title==='Mixing tracks'&&from&&to?`${from} → ${to}`:activity.detail||(title==='Playing'?frame.trackTitle:'');
     const counts=searchCounts(nativeState?.search);

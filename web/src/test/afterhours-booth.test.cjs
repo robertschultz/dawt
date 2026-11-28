@@ -66,7 +66,7 @@ test('loopback control reads reject redirects and oversized responses', async ()
   await assert.rejects(adapter.getState(), /oversized response/);
 });
 
-test('booth starts measured, quick, and short blend sets through one Afterhours path', async t => {
+test('booth starts measured, quick, and short blend sets through one Hyphy Engine path', async t => {
   for (const scenario of [
     { label: 'measured', options: {}, seconds: 30, style: 'phrase', measured: true, blend: null },
     { label: 'quick', options: { seconds: 20 }, seconds: 20, style: 'quick', measured: false, blend: null },
@@ -124,7 +124,7 @@ test('crate, mix, takeover and stop preserve exact native action routing', async
   ]);
 });
 
-test('Talk delegates a fresh play request and immediate stop to Afterhours, then releases the peer', async () => {
+test('Talk delegates a fresh play request and immediate stop to Hyphy Engine, then releases the peer', async () => {
   assert.equal((await adapter.voice({ action: 'status' })).voice, 'gleam');
   await assert.rejects(adapter.voice({ action: 'start' }), /Start Talk from the booth/);
   await adapter.voice({ action: 'start', approveRequest: true, requestId: 'talk-start', sdp: 'fixture-sdp', clientLease: true });

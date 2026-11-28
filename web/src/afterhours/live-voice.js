@@ -1,6 +1,6 @@
 // GPT-Live's protocol is deliberately separate from music transport.
 const boundedContext=content=>new TextDecoder().decode(new TextEncoder().encode(String(content)).slice(0,480));
-// A complete, explicit transport request can go straight to Afterhours even
+// A complete, explicit transport request can go straight to Hyphy Engine even
 // when GPT-Live does not create a delegation for it.
 function transportWords(text){
   return String(text||'').toLowerCase().trim()
@@ -32,7 +32,7 @@ export class LiveVoiceClient {
   state(phase,detail=''){this.phase=phase;this.onState({phase,detail,sessionId:this.sessionId,expiresAt:this.expiresAt});}
   send(event){if(this.ready&&this.channel?.readyState==='open'){this.channel.send(JSON.stringify({...event,event_id:crypto.randomUUID()}));return true;}return false;}
   async microphones(){
-    if(!this.mediaDevices?.enumerateDevices)throw Error('This browser cannot list microphones. Open Afterhours in Safari or Chrome.');
+    if(!this.mediaDevices?.enumerateDevices)throw Error('This browser cannot list microphones. Open Hyphy Engine in Safari or Chrome.');
     return (await this.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput').map((d,i)=>({id:d.deviceId,label:d.label||`Microphone ${i+1}`}));
   }
   async start(performer,deviceId=''){
@@ -69,7 +69,7 @@ export class LiveVoiceClient {
         const sessionId=this.sessionId;
         this.leaseTimer=setInterval(()=>{
           this.request('/api/voice',{action:'heartbeat',sessionId}).catch(()=>{
-            if(this.generation===generation)this.end('Talk lost its connection to Afterhours.');
+            if(this.generation===generation)this.end('Talk lost its connection to Hyphy Engine.');
           });
         },8000);
       }

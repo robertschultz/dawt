@@ -62,9 +62,9 @@ async function action(data) {
     body:JSON.stringify(data),keepalive:data.action==='end'
   });
   if(!response.headers.get('content-type')?.includes('application/json'))
-    throw Error('Afterhours Talk is unavailable.');
+    throw Error('Hyphy Engine Talk is unavailable.');
   const result=await response.json();
-  if(!response.ok)throw Error(result.error||'Afterhours Talk is unavailable.');
+  if(!response.ok)throw Error(result.error||'Hyphy Engine Talk is unavailable.');
   return result;
 }
 
@@ -151,7 +151,7 @@ export function bindDotVoice({button,notice,label,hear,onReady=()=>{},onEngage=(
           previous=result.message;
         }
         if(result.freshStart&&announced!==workPhase&&['searching','preparing','starting'].includes(workPhase)){
-          session.result('Give one quick spoken progress update based on this confirmed Afterhours status: '+result.message);
+          session.result('Give one quick spoken progress update based on this confirmed Hyphy Engine status: '+result.message);
           announced=workPhase;
         }
         await new Promise(resolve=>setTimeout(resolve,850));
@@ -159,7 +159,7 @@ export function bindDotVoice({button,notice,label,hear,onReady=()=>{},onEngage=(
         result=await action({action:'progress',messageId,sessionId});
       }
       if(session.sessionId===sessionId&&session.ready)
-        session.result(result.message||(result.working?'Afterhours is still working.':'Afterhours finished the request.'),id);
+        session.result(result.message||(result.working?'Hyphy Engine is still working.':'Hyphy Engine finished the request.'),id);
     }catch(error){
       if(session.sessionId===sessionId&&session.ready)session.result(error.message,id);
     }finally{
@@ -182,8 +182,8 @@ export function bindDotVoice({button,notice,label,hear,onReady=()=>{},onEngage=(
         void context.resume().catch(()=>{});
       }
       const config=await action({action:'status'});
-      if(!config.configured)throw Error('Afterhours needs an OpenAI API key before Talk can start.');
-      if(config.model!=='gpt-live-1.1')throw Error('Restart the Dot Afterhours engine to activate GPT-Live-1.1.');
+      if(!config.configured)throw Error('Hyphy Engine needs an OpenAI API key before Talk can start.');
+      if(config.model!=='gpt-live-1.1')throw Error('Restart the Hyphy Stage engine to activate GPT-Live-1.1.');
       await session.start('rob');
     }catch(error){update('error',error.message);}
     finally{checking=false;}

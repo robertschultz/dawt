@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>org.dot.afterhours.virtualdj-audio</string>
-<key>CFBundleName</key><string>Dot Afterhours VirtualDJ Audio</string>
+<key>CFBundleName</key><string>Hyphy Stage VirtualDJ Audio</string>
 <key>CFBundleExecutable</key><string>VirtualDJAudio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
 <key>CFBundleVersion</key><string>1</string>
-<key>NSAudioCaptureUsageDescription</key><string>Send only VirtualDJ’s playback to the local Dot Afterhours venue.</string>
+<key>NSAudioCaptureUsageDescription</key><string>Send only VirtualDJ’s playback to the local Hyphy Stage venue.</string>
 </dict></plist>

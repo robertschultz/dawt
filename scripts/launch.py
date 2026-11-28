@@ -21,10 +21,10 @@ player_port, engine_port = 8170, 8172
 url = f'http://127.0.0.1:{player_port}/'
 default_engine = '/Users/Shared/Epic Games/UE_5.8/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor'
 
-parser = argparse.ArgumentParser(description='Launch or stop the local Dot Unreal browser demo.')
+parser = argparse.ArgumentParser(description='Launch or stop the local Hyphy Stage Unreal booth.')
 parser.add_argument('--no-browser', action='store_true')
 parser.add_argument('--stop', action='store_true')
-parser.add_argument('--dj', action='store_true', help='Open the Dot Afterhours booth.')
+parser.add_argument('--dj', action='store_true', help='Open the Hyphy Stage booth.')
 args = parser.parse_args()
 
 def managed_pid(name, marker):
@@ -99,9 +99,9 @@ if args.dj:
         print(ensure_music(),flush=True)
         print(ensure_native_audio(state),flush=True)
     except (OSError,ValueError,subprocess.SubprocessError) as exc:
-        print(f'Native Afterhours startup: {exc}',file=sys.stderr,flush=True)
+        print(f'Hyphy Engine startup: {exc}',file=sys.stderr,flush=True)
 
 destination = url + 'dj' if args.dj else url
-print(f'Dot Unreal browser demo: {destination}', flush=True)
+print(f'Hyphy Stage Unreal booth: {destination}', flush=True)
 if not args.no_browser:
     webbrowser.open(destination)
