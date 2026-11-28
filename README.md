@@ -7,7 +7,9 @@
 # dawt
 
 Dawt is a DJ character and browser booth for [Afterhours](https://github.com/robertschultz/afterhours).
-Unreal Engine renders the stage and Dawt moves to the playing deck’s beat grid.
+This checkout renders the stage in Unreal Engine and streams it to the browser with Pixel Streaming. Dawt moves to the playing deck’s beat grid.
+
+![Dawt in the warehouse DJ booth](docs/images/dawt-warehouse.jpg)
 
 ## Quick start
 
@@ -40,6 +42,7 @@ already running. Choose **Hear stream** for music in the browser.
 - [`assets/`](assets/) — Blender scenes, FBX meshes, and material palettes.
 - [`scripts/`](scripts/) — launch, import, and macOS audio tools.
 
-Run `python3 scripts/launch.py --stop` to stop the local preview. Runtime
-data stays in the ignored `unreal/Saved/` folder.
+Run `python3 scripts/launch.py --stop` to stop the local preview. Launcher logs and PID files are in `unreal/Saved/DotSession/`. A separately running Afterhours engine uses its own data directory.
+
+See [playback verification](docs/playback-verification.md) for the automated checks and live booth scenarios.
 [Third-party notices](web/epic-license.md) · [Voice client license](web/src/afterhours-license.md)
