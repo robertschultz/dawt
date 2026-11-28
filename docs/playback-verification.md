@@ -1,4 +1,4 @@
-# Playback verification
+# Legacy Unreal booth playback verification
 
 From the repository root, run the same fixture tests and Pixel Streaming build as CI.
 
