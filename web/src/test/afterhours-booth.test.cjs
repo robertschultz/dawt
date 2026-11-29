@@ -9,7 +9,7 @@ const records = ['a', 'b', 'c', 'd'].map((letter, index) => ({
 }));
 const ids = records.map(track => track.id);
 const token = 'local-fixture-token';
-let server, adapter, session, program, agent, voice, calls, rejectAction, controlOverride;
+let server, adapter, session, program, agent, voice, calls, reads, rejectAction, controlOverride, oversizedActions;
 
 before(async () => {
   server = createServer(async (req, res) => {
@@ -17,6 +17,7 @@ before(async () => {
     for await (const chunk of req) chunks.push(chunk);
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
     if (req.method === 'POST') calls.push([req.url, body, req.headers['x-dj-token']]);
+    else reads.push(req.url);
     let result;
     if (body && req.headers['x-dj-token'] !== token) {
       res.writeHead(403);
@@ -24,9 +25,26 @@ before(async () => {
     } else if (rejectAction && body?.action === rejectAction) {
       res.writeHead(409);
       result = { error: 'Fixture transport declined.' };
-    } else if (req.url === '/api/control-state' && controlOverride) return controlOverride(res);
+    } else if (oversizedActions.has(body?.action)) {
+      const status = oversizedActions.get(body.action);
+      res.writeHead(status);
+      if (body.action === 'start' && status === 202) Object.assign(session, { active: true, phase: 'loading' });
+      result = { ...session, analysis: 'x'.repeat(3_000_001) };
+    } else if (req.url === '/api/control-state?program=summary' && controlOverride) return controlOverride(res);
     else if (req.url === '/api/config') result = { service: 'afterhours-music', token };
-    else if (req.url === '/api/control-state') result = { program, telemetry: session.telemetry };
+    else if (req.url === '/api/control-state?program=summary') result = { program, telemetry: session.telemetry };
+    else if (req.url === '/api/set-session?view=live') {
+      const { analysis, aiReview, transitions, tempoSchedule, ...compact } = session;
+      if (compact.executionPlan) {
+        const { id, applied } = compact.executionPlan;
+        compact.executionPlan = { id, applied };
+      }
+      if (compact.queuedUpdate) {
+        const { id, tracks, status, reason } = compact.queuedUpdate;
+        compact.queuedUpdate = { id, tracks, status, reason };
+      }
+      result = compact;
+    }
     else if (req.url === '/api/set-session' || req.url === '/api/library') result = session;
     else if (req.url === '/api/voice') result = voice;
     else if (req.url === '/api/dj-agent') result = agent;
@@ -53,8 +71,10 @@ beforeEach(() => {
   agent = { status: 'idle' };
   voice = { configured: true, model: 'gpt-live-1.1', voice: 'gleam', status: 'idle' };
   calls = [];
+  reads = [];
   rejectAction = null;
   controlOverride = null;
+  oversizedActions = new Map();
 });
 
 const requests = () => calls.map(([path, body]) => [path, body]);
@@ -95,6 +115,50 @@ test('booth prevents concurrent starts, duplicate tracks, and dispatch after a d
   rejectAction = 'plan';
   await assert.rejects(adapter.run({ action: 'start' }), { status: 409 });
   assert.deepEqual(calls.map(call => call[1].action), ['plan']);
+});
+
+test('a long active set uses the compact queue for polling and native action context', async () => {
+  const order = Array.from({ length: 240 }, (_, i) => ({
+    id: `virtualdj:${i.toString(16).padStart(64, '0')}`, title: `Recording ${i}`, bpm: 124,
+  }));
+  const index = order.length - 2;
+  const [current, next] = order.slice(index);
+  const staged = { id: ids[0], title: 'Staged recording', bpm: 124 };
+  Object.assign(session, { active: true, phase: 'playing', index, order, startedAt: 12,
+    analysis: 'x'.repeat(3_000_001), executionPlan: { id: 'applied-plan', applied: true },
+    mixPlans: [...Array(index), { label: 'Queued blend', reason: 'Measured cue' }],
+    copilot: { mode: 'leading' }, queuedUpdate: { id: 'draft', status: 'analyzing', tracks: [...order, staged] },
+  });
+  program = { current: current.id, playing: true, library: order, nextTrack: next };
+  const snapshot = await adapter.getState();
+  assert.equal(snapshot.state.order[snapshot.state.index].id, current.id);
+  assert.equal(snapshot.program.nextTrack.id, next.id);
+  assert.equal(snapshot.state.nextBlend.nextId, next.id);
+  assert.equal(snapshot.state.staged.at(-1).id, staged.id);
+  assert.equal(snapshot.state.canMixNow, true);
+  assert.deepEqual(reads, ['/api/control-state?program=summary', '/api/set-session?view=live']);
+
+  await adapter.run({ action: 'mix' });
+  assert.deepEqual(requests()[0][1].expected, { sessionId: 'fixture', startedAt: 12,
+    planId: 'applied-plan', index, trackIds: [current.id, next.id] });
+  assert.equal(reads.at(-1), '/api/set-session?view=live');
+});
+
+test('an accepted oversized start uses a compact read without repeating plan or start', async () => {
+  oversizedActions.set('start', 202);
+  const receipt = await adapter.run({ action: 'start' });
+  assert.equal(receipt.phase, 'loading');
+  assert.equal(receipt.active, true);
+  assert.deepEqual(requests().map(([, body]) => body.action), ['plan', 'start']);
+  assert.deepEqual(reads, ['/api/config', '/api/set-session?view=live', '/api/set-session?view=live']);
+
+  session.active = false;
+  calls = [];
+  reads = [];
+  oversizedActions.set('plan', 409);
+  await assert.rejects(adapter.run({ action: 'start' }), /oversized response/);
+  assert.deepEqual(requests().map(([, body]) => body.action), ['plan']);
+  assert.deepEqual(reads, ['/api/config', '/api/set-session?view=live']);
 });
 
 test('crate, mix, takeover and stop preserve exact native action routing', async () => {

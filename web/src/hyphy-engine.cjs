@@ -3,6 +3,7 @@ const {request:httpRequest}=require('node:http');
 const port=Number(process.env.HYPHY_STAGE_ENGINE_PORT||process.env.DOT_AFTERHOURS_PORT||8765);
 if (!Number.isInteger(port)||port<1024||port>65535) throw Error('Invalid Hyphy Engine port');
 const MAX_RESPONSE=3_000_000;
+const LIVE_SESSION='/api/set-session?view=live';
 let statusRequest;
 let activityRequest;
 let mutation=false;
@@ -22,12 +23,16 @@ function engineResponse(path,body,token,timeout) {
   });
 }
 
-async function readResponse(response,limit) {
+async function readResponse(response,limit,accepted) {
   const chunks=[];
   let length=0;
   for await (const chunk of response) {
     length+=chunk.length;
-    if(length>limit) throw Error('Hyphy Engine returned an oversized response.');
+    if(length>limit) {
+      const message=accepted?'Hyphy Engine accepted the request without a compact receipt.'
+        :'Hyphy Engine returned an oversized response.';
+      throw Object.assign(Error(message),{accepted});
+    }
     chunks.push(chunk);
   }
   return Buffer.concat(chunks,length);
@@ -44,7 +49,8 @@ async function request(path,body,token,timeout=body?6500:1800) {
   } catch {
     throw Object.assign(Error('Hyphy Engine did not respond.'),{status:503});
   }
-  const result=JSON.parse((await readResponse(response,MAX_RESPONSE)).toString());
+  const accepted=Boolean(body&&response.statusCode>=200&&response.statusCode<300);
+  const result=JSON.parse((await readResponse(response,MAX_RESPONSE,accepted)).toString());
   if(response.statusCode>=400)throw Object.assign(Error(result.error||'Hyphy Engine declined the request.'),{status:response.statusCode});
   return result;
 }
@@ -116,8 +122,8 @@ function getActivity(){
 }
 function getState(){
   statusRequest||=(async()=>{
-    const own=await request('/api/control-state');
-    const safe=publicState(await request('/api/set-session'));
+    const own=await request('/api/control-state?program=summary');
+    const safe=publicState(await request(LIVE_SESSION));
     const p=own.program;
     const t=own.telemetry;
     return {state:safe,
@@ -136,12 +142,18 @@ async function run(input) {
   try{
     const cfg=await request('/api/config');
     if(!['hyphy-engine-music','afterhours-music'].includes(cfg.service)||typeof cfg.token!=='string')throw Error('Expected a local Hyphy Engine service.');
-    const post=(route,body)=>request(route,body,cfg.token);
+    const post=async(route,body)=>{
+      try{return await request(route,body,cfg.token);}
+      catch(error){
+        if(!error.accepted)throw error;
+        return request(LIVE_SESSION);
+      }
+    };
     if(input.action==='search'){
       if(typeof input.query!=='string'||!input.query.trim()||input.query.length>120)throw Error('Enter a track, artist or crate search under 120 characters.');
       return publicState(await post('/api/library',{action:'search',query:input.query.trim(),bpmMin:40,bpmMax:300}));
     }
-    const current=await request('/api/set-session');
+    const current=await request(LIVE_SESSION);
     if(input.action==='start'){
       if(current.active)throw Error('An Hyphy Engine set is already active.');
       if(input.ids!==undefined&&(!Array.isArray(input.ids)||input.ids.length<2||input.ids.length>12||
