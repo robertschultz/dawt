@@ -254,10 +254,11 @@ async function voice(input) {
       : await request('/api/dj-agent',undefined,token);
     const reply=state.messages?.find(m=>m.id===input.messageId+'-reply');
     const playback=state.playbackRequest?.id===input.messageId?state.playbackRequest:null;
-    const working=Boolean(state.evaluating||state.preparation||
+    const control=state.copilotControl?.id===input.messageId?state.copilotControl:null;
+    const working=control?control.status==='pending':Boolean(state.evaluating||state.preparation||
       ['choosing','preparing','starting'].includes(playback?.status)||
       ['pending','evaluating','searching','preparing','starting'].includes(state.status));
-    return {message:String(playback?.message||(!working&&reply?.text)||state.message||'').slice(0,400),
+    return {message:String(control?.message||playback?.message||(!working&&reply?.text)||state.message||'').slice(0,400),
       working,phase:state.status,freshStart:playback?.freshQueue===true};
   }
   throw Error('Unknown Talk action.');
