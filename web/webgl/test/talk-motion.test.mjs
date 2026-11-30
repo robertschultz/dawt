@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSpinMotion, createTalkMotion, dampAngle } from '../src/talk-motion.mjs';
+import { voiceWorkPhase, waitingVoiceCue } from '../src/dj-voice.js';
 
 const frame = 1 / 60;
 const perform = (motion, request, count) => {
@@ -63,4 +64,9 @@ test('a double turn keeps its winding across a skipped frame and a backward beat
   }
   assert(Math.abs(angle - Math.PI * 4) < .01);
   assert(Math.abs(spin(angle, 0, frame, null) - Math.PI * 4) < .01);
+});
+
+test('an active Stop does not borrow the background search or mixing phase', () => {
+  assert.equal(voiceWorkPhase({phase:'mixing', search:{status:'searching'}},'stopping',true),'stopping');
+  assert.equal(waitingVoiceCue('stopping',4500,3300,6000,0),'');
 });

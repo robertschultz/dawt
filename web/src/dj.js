@@ -5,6 +5,7 @@ import { createNowRecord } from './now-record.js';
 import { createVirtualDJOutput } from './virtualdj-audio.js';
 import { createTalkMix } from './talk-mix.js';
 import { upNext } from './up-next.mjs';
+import { PROGRAM_MAX_AGE_MS, programSample, programTransport } from './program-clock.mjs';
 const clamp = (value,min,max) => Math.max(min,Math.min(value,max));
 function clockText(seconds) {
   const whole=Math.floor(seconds);
@@ -324,7 +325,7 @@ transport.addEventListener('click',()=>{
   const setting=pacing.value;
   const timing=setting.startsWith('blend-')?{blendSeconds:Number(setting.slice(6))}:
     setting==='standard'?{}:{seconds:Number(setting)};
-  void nativeAction(stopping?{action:'stop'}:{action:'start',...timing},stopping?'pause':'cue');
+  void nativeAction(stopping?{action:'stop'}:{action:'start',...timing},stopping?null:'cue');
 });
 mix.addEventListener('click',()=>void nativeAction({action:'mix'},'mix'));
 
@@ -337,8 +338,12 @@ async function pollNative() {
     const current=data.program;
     if(!response.ok||!data.state)throw Error('Hyphy Engine offline. Launch Hyphy Stage to start it.');
     nativeState=data.state;
-    if(current?.playing&&!follow?.program?.playing)mark('play');
-    else if(follow?.program?.playing&&!current?.playing)mark('pause');
+    const receivedAt=performance.now();
+    const sample=programSample(current,follow?.sample,receivedAt,Date.now());
+    const nextFollow={program:current,telemetry:data.telemetry,receivedAt,sample};
+    const {playing,paused}=programTransport(nextFollow,receivedAt,nativeState.phase);
+    if(playing&&!follow?.program?.playing)mark('play');
+    else if(paused&&follow?.program?.playing)mark('pause');
     else if(followKey&&current?.current&&followKey!==current.current){
       nativeError='';
       mark('handoff');
@@ -346,7 +351,7 @@ async function pollNative() {
     else if(current?.sessionPhase==='mixing'&&follow?.program?.sessionPhase!=='mixing')mark('mix');
     else if(current?.playing&&Math.abs(current.clock?.bpm-(follow?.program?.clock?.bpm||current.clock?.bpm))>=.65)mark('tempo');
     followKey=current?.current||'';
-    follow={program:current,telemetry:data.telemetry,receivedAt:performance.now()};
+    follow=nextFollow;
     const crate=new Map((current?.library||[]).map(track=>[track.id,track]));
     for(const track of [...nativeState.order,...nativeState.candidates])crate.set(track.id,track);
     liveLibrary=[...crate.values()];
@@ -361,7 +366,7 @@ async function pollNative() {
     }
     updateButtons();
   } catch(error) {
-    if(follow&&performance.now()-follow.receivedAt>=2500){follow=null;nativeState=null;}
+    if(follow&&performance.now()-follow.receivedAt>=PROGRAM_MAX_AGE_MS){follow=null;nativeState=null;}
     if(!nativeError)notice(error.message);
     updateButtons();
   } finally {liveBusy=false;}
@@ -369,13 +374,11 @@ async function pollNative() {
 
 function liveFrame() {
   const p=follow?.program,t=follow?.telemetry;
-  const valid = p && performance.now()-follow.receivedAt<2500;
+  const {valid,playing:transportPlaying,paused,age,recordFinished}=programTransport(follow,performance.now(),nativeState?.phase);
   const clock = p?.clock;
   const bpm = Number.isFinite(clock?.bpm) ? clock.bpm : 120;
-  const sampled = Number.isFinite(clock?.sampledAtUnixMs) ? clock.sampledAtUnixMs : Date.now();
-  const age = clamp((Date.now()-sampled)/1000,0,2.5);
-  const playing = Boolean(valid&&p.playing&&Number.isFinite(clock?.beatPosition));
-  const recordingPlaying = Boolean(valid&&p.playing&&p.current);
+  const playing = transportPlaying&&Number.isFinite(clock?.beatPosition);
+  const recordingPlaying = Boolean(transportPlaying&&p.current);
   const deck = p?.current && t?.decks?.[1]?.id === p.current ? 1 : 0;
   const beat = Math.max(0,(clock?.beatPosition||0)+(playing?bpm*age/60:0));
   const current = liveLibrary.find(track=>track.id===p?.current);
@@ -387,11 +390,11 @@ function liveFrame() {
   const trackProgress=trackDuration!==null&&trackElapsed!==null ? trackElapsed/trackDuration : -1;
   const transitionIn=valid&&playing&&Number.isFinite(p.transitionInSeconds)
     ? Math.max(0,p.transitionInSeconds-age) : null;
-  const trackPaused=Boolean(valid&&trackTitle&&!playing&&trackProgress>.001&&nativeState?.phase!=='completed');
+  const trackPaused=Boolean(paused&&trackTitle&&trackProgress>.001&&nativeState?.phase!=='completed');
   return {trackTitle:trackTitle||'',trackArtist:valid?current?.artist||'':'',artworkUrl:valid?current?.artworkUrl||'':'',
     trackProgress,trackDuration,trackElapsed,transitionIn,trackPaused,recordingPlaying,
     currentRecord:valid?p.current||'':'',currentGenre:valid?current?.genre||'':'',
-    recordFinished:Boolean(valid&&!playing&&['completed','stopped'].includes(nativeState?.phase)),
+    recordFinished,
     beat,bpm,playing,energy:playing?current?.energy||.45:0,bass:0,level:0,deck,fader,
     incoming:1-deck,progress:0,mixing:p?.sessionPhase==='mixing',
     scheduled:Number.isFinite(p?.transitionInSeconds)&&p.transitionInSeconds<8,
@@ -479,7 +482,8 @@ function tick() {
     const detail=title==='Mixing tracks'&&from&&to?`${from} → ${to}`:activity.detail||(title==='Playing'?frame.trackTitle:'');
     const counts=searchCounts(nativeState?.search);
     const searching=title==='Searching the crate'||title==='Crate search queued';
-    const scan=counts?(searching?counts:`Crate search · ${counts}`):liveScan(nativeState?.dig);
+    const showingStop=['Stopping playback','Pause unconfirmed','Playback paused'].includes(title);
+    const scan=showingStop?'':counts?(searching?counts:`Crate search · ${counts}`):liveScan(nativeState?.dig);
     const text=[detail,scan].filter(Boolean).join('\n');
     const key=JSON.stringify([title,text]);
     if(key!==activityKey){

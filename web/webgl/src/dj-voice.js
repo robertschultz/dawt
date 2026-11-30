@@ -1,4 +1,4 @@
-import { LiveVoiceClient } from '../../src/afterhours/live-voice.js';
+import { LiveVoiceClient, finalDelegatedMessage } from '../../src/afterhours/live-voice.js';
 
 export function movementFeedback(text) {
   const phrase=text.toLowerCase().trim();
@@ -82,6 +82,7 @@ export function replyGesture(words, workPhase) {
 
 export function voiceWorkPhase(native, requestPhase, activeRequest) {
   if (!activeRequest) return '';
+  if (requestPhase==='stopping') return requestPhase;
   if (native?.phase==='mixing') return 'mixing';
   if (['discovering','searching'].includes(native?.phase) || native?.search?.status==='searching') return 'searching';
   if (['loading','preparing','analyzing'].includes(native?.phase)
@@ -199,9 +200,11 @@ export function bindDotVoice({button,notice,label,hear,onReady=()=>{},onEngage=(
     const began=performance.now();
     try{
       let result=await action({action:'delegate',text,messageId,sessionId});
+      const awaitingStop=result.stopStatus==='pending';
       if(result.freshStart)onPlayRequest();
       const deadline=Date.now()+45000;
-      while(result.working&&session.sessionId===sessionId&&session.ready&&Date.now()<deadline){
+      while(result.working&&(!awaitingStop||result.stopStatus==='pending')
+          &&session.sessionId===sessionId&&session.ready&&Date.now()<deadline){
         workPhase=result.phase||'';
         if(result.message&&result.message!==previous){
           session.context(result.message);
@@ -224,7 +227,7 @@ export function bindDotVoice({button,notice,label,hear,onReady=()=>{},onEngage=(
         result=await action({action:'progress',messageId,sessionId});
       }
       if(session.sessionId===sessionId&&session.ready)
-        session.result(result.message||(result.working?'Hyphy Engine is still working.':'Hyphy Engine finished the request.'),id);
+        session.result(finalDelegatedMessage(result,awaitingStop),id);
     }catch(error){
       if(session.sessionId===sessionId&&session.ready)session.result(error.message,id);
     }finally{

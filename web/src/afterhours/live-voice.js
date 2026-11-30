@@ -42,6 +42,11 @@ function directTransport(text,parts,previousEndMs){
   }
   return null;
 }
+export function finalDelegatedMessage(result, awaitingStop=false) {
+  if(awaitingStop&&(result.working||!result.stopStatus))return 'Deck pause is still unconfirmed. Check VirtualDJ.';
+  return result.message||(result.working?'Hyphy Engine is still working.':'Hyphy Engine finished the request.');
+}
+
 export class LiveVoiceClient {
   constructor({request,onState=()=>{},onTranscript=()=>{},onDelegate=()=>{},operatorSpeaking=()=>false,
                mediaDevices=globalThis.navigator?.mediaDevices,Peer=globalThis.RTCPeerConnection,
