@@ -167,10 +167,20 @@ function getActivity(){
   })().finally(()=>activityRequest=null);
   return activityRequest;
 }
+function nativeRotationPaused(control, session){
+  const rotation=session.deckRotation;
+  const decks=control.telemetry?.decks;
+  if(typeof session.id!=='string'||control.sessionId!==session.id||control.program?.session!==session.id
+    ||!Array.isArray(rotation)||![2,4].includes(rotation.length)||!rotation.every((id,index)=>id===index+1)
+    ||!Array.isArray(decks)||decks.length!==rotation.length)return false;
+  const observed=new Set(decks.map(deck=>deck?.deck));
+  return rotation.every(id=>observed.has(id))&&decks.every(deck=>deck.playing===false);
+}
 function getState(){
   statusRequest||=(async()=>{
     const own=await request('/api/control-state?program=summary');
-    const safe=publicState(await request(LIVE_SESSION));
+    const session=await request(LIVE_SESSION);
+    const safe=publicState(session);
     const p=own.program;
     const t=own.telemetry;
     return {state:safe,
@@ -179,9 +189,9 @@ function getState(){
         positionSeconds:p.positionSeconds,durationSeconds:p.durationSeconds,
         nextTrack:p.nextTrack&&record(p.nextTrack),
         library:(p.library||[]).filter((track,index)=>index<100||track.id===p.current).map(record)},
-      telemetry:{sampledAt:t?.sampledAt,crossfader:t?.crossfader,decks:t?.decks?.slice(0,2).map(deckRecord),
-        allDecksPaused:Array.isArray(t?.decks)&&t.decks.length>=2
-          &&t.decks.every(deck=>deck?.playing===false)}};
+      telemetry:{sampledAt:t?.sampledAt,crossfader:t?.crossfader,
+        decks:Array.isArray(t?.decks)?t.decks.slice(0,2).map(deck=>deck?deckRecord(deck):null):undefined,
+        allDecksPaused:nativeRotationPaused(own,session)}};
   })().finally(()=>statusRequest=null);
   return statusRequest;
 }

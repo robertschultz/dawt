@@ -13,6 +13,7 @@ let agent;
 let exact;
 let adapter;
 let booth;
+let live;
 
 const originalRequest = http.request;
 try {
@@ -25,7 +26,7 @@ try {
       let payload;
       if (url.pathname === '/api/config') payload = {service:'hyphy-engine-music', token};
       else if (url.pathname === '/api/control-state') payload = booth;
-      else if (url.pathname === '/api/set-session') payload = {id:'fixture-engine',phase:'stopped'};
+      else if (url.pathname === '/api/set-session') payload = live;
       else if (url.pathname === '/api/dj-agent' && options.headers['X-DJ-Token'] === token) {
         payload = wanted && exact ? {...agent, voiceStopRequest:exact[wanted]??null} : agent;
       } else throw Error(`Unexpected fixture route ${options.path}.`);
@@ -44,7 +45,8 @@ beforeEach(() => {
   commands.length = 0;
   agent = {status:'idle', message:'Conversation ended.', messages:[{id:id+'-reply',text:pending}]};
   exact = undefined;
-  booth = {};
+  booth = {sessionId:'fixture-engine',program:{session:'fixture-engine'}};
+  live = {id:'fixture-engine',phase:'stopped'};
 });
 
 const delegate = {action:'delegate',text:'Stop the music',messageId:id,sessionId:'fixture-talk-session'};
@@ -111,15 +113,46 @@ test('Activity uses only the current Stop outcome and never sends request detail
   assert.equal((await adapter.getActivity()).voiceStop,null);
 });
 
-test('the native pause flag includes both spare decks without projecting their metadata', async () => {
-  for (const [decks,expected] of [
-    [[false,false,false,false],true],[[false,false,true,false],false],
-    [[false,false,null,false],false],[[false],false],[[],false]
-  ]) {
-    booth.telemetry = {sampledAt:42,decks:decks.map((playing,index)=>({playing,title:`Deck ${index+1}`}))};
-    const state = await adapter.getState();
-    assert.equal(state.telemetry.allDecksPaused,expected);
-    assert.equal(state.telemetry.decks.length,Math.min(2,decks.length));
-    assert.equal(state.telemetry.sampledAt,42);
+test('the native pause flag requires a complete declared deck rotation', async () => {
+  const rows = identities=>identities.map(deck=>({deck,playing:false,title:`Deck ${deck}`}));
+  const two=[1,2], four=[1,2,3,4];
+  const cases=[
+    ['complete two',two,rows(two),true],
+    ['complete four',four,rows(four),true],
+    ['four observed out of order',four,rows([4,2,3,1]),true],
+    ['partial four',four,rows(two),false],
+    ['duplicate four',four,rows([1,2,3,3]),false],
+    ['duplicate two',two,rows([1,1]),false],
+    ['missing observed ID',two,rows([1,null]),false],
+    ['malformed deck row',two,[null,...rows([2])],false],
+    ['unrecognized ID',four,rows([1,2,3,5]),false],
+    ['numeric string ID',four,rows([1,2,3,'4']),false],
+    ['extra deck',two,rows([1,2,3]),false],
+    ['invalid declaration', [1,2,3], rows([1,2,3]),false],
+    ['duplicate declaration',[1,1],rows(two),false],
+    ['legacy partial',undefined,rows(two),false],
+    ['legacy four without declaration',undefined,rows(four),false],
+    ['spare playing',four,rows(four).map(deck=>({...deck,playing:deck.deck===3})),false],
+    ['unknown spare',four,rows(four).map(deck=>({...deck,playing:deck.deck===3?null:false})),false],
+  ];
+  for (const [description,deckRotation,decks,expected] of cases){
+    live.deckRotation=deckRotation;
+    booth.telemetry={sampledAt:42,decks};
+    const state=await adapter.getState();
+    assert.equal(state.telemetry.allDecksPaused,expected,description);
+    assert.equal(state.telemetry.decks.length,Math.min(2,decks.length),description);
+    assert.equal(state.telemetry.sampledAt,42,description);
   }
+});
+
+test('a pause roster must come from the same Engine session as the native program and controls', async () => {
+  booth.telemetry={sampledAt:42,decks:[{deck:1,playing:false},{deck:2,playing:false}]};
+  live.deckRotation=[1,2];
+  assert.equal((await adapter.getState()).telemetry.allDecksPaused,true);
+  live.id='replaced-engine-session';
+  assert.equal((await adapter.getState()).telemetry.allDecksPaused,false);
+  booth.sessionId=live.id;
+  assert.equal((await adapter.getState()).telemetry.allDecksPaused,false);
+  booth.program.session=live.id;
+  assert.equal((await adapter.getState()).telemetry.allDecksPaused,true);
 });
