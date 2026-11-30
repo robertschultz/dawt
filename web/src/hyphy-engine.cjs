@@ -82,6 +82,16 @@ async function artwork(path) {
 }
 const deckRecord=({id,title,playing,bpm,controls})=>({id,title,playing,bpm,originalBpm:controls?.originalBpm,pitch:controls?.pitch});
 const activityText=(value,max=240)=>typeof value==='string'?value.slice(0,max):'';
+const STOP_MESSAGES=Object.freeze({
+  pending:'Waiting for VirtualDJ to confirm the deck pause.',
+  confirmed:'VirtualDJ confirmed the decks are paused.',
+  unconfirmed:'VirtualDJ did not confirm the pause. Check the decks in VirtualDJ.',
+  superseded:'A newer playback request replaced this Stop.'
+});
+function stopActivity(receipt){
+  if(receipt?.current!==true||!Object.hasOwn(STOP_MESSAGES,receipt.status)||receipt.status==='superseded')return null;
+  return {status:receipt.status,message:STOP_MESSAGES[receipt.status]};
+}
 function publicScan(scan){
   return scan&&{status:activityText(scan.status,30),message:activityText(scan.message),
     term:activityText(scan.term||scan.query,120),updated:scan.updated,
@@ -147,7 +157,7 @@ function getActivity(){
     if(!['hyphy-engine-music','afterhours-music'].includes(config.service)||typeof config.token!=='string')throw Error('Hyphy Engine is unavailable.');
     const agent=await request('/api/dj-agent',undefined,config.token);
     return {status:activityText(agent.status,30),message:activityText(agent.message),at:agent.statusAt,
-      evaluating:agent.evaluating===true,
+      evaluating:agent.evaluating===true,voiceStop:stopActivity(agent.voiceStopRequest),
       rounds:(agent.reasoning?.rounds||[]).slice(-4).map(round=>{
         const changed=round.selectedIds?.find((id,index)=>round.before?.orderIds?.[index]!==id);
         return {status:activityText(round.status,30),at:round.updatedAt,reason:activityText(round.reason),
@@ -157,10 +167,20 @@ function getActivity(){
   })().finally(()=>activityRequest=null);
   return activityRequest;
 }
+function nativeRotationPaused(control, session){
+  const rotation=session.deckRotation;
+  const decks=control.telemetry?.decks;
+  if(typeof session.id!=='string'||control.sessionId!==session.id||control.program?.session!==session.id
+    ||!Array.isArray(rotation)||![2,4].includes(rotation.length)||!rotation.every((id,index)=>id===index+1)
+    ||!Array.isArray(decks)||decks.length!==rotation.length)return false;
+  const observed=new Set(decks.map(deck=>deck?.deck));
+  return rotation.every(id=>observed.has(id))&&decks.every(deck=>deck.playing===false);
+}
 function getState(){
   statusRequest||=(async()=>{
     const own=await request('/api/control-state?program=summary');
-    const safe=publicState(await request(LIVE_SESSION));
+    const session=await request(LIVE_SESSION);
+    const safe=publicState(session);
     const p=own.program;
     const t=own.telemetry;
     return {state:safe,
@@ -169,7 +189,9 @@ function getState(){
         positionSeconds:p.positionSeconds,durationSeconds:p.durationSeconds,
         nextTrack:p.nextTrack&&record(p.nextTrack),
         library:(p.library||[]).filter((track,index)=>index<100||track.id===p.current).map(record)},
-      telemetry:{sampledAt:t?.sampledAt,crossfader:t?.crossfader,decks:t?.decks?.slice(0,2).map(deckRecord)}};
+      telemetry:{sampledAt:t?.sampledAt,crossfader:t?.crossfader,
+        decks:Array.isArray(t?.decks)?t.decks.slice(0,2).map(deck=>deck?deckRecord(deck):null):undefined,
+        allDecksPaused:nativeRotationPaused(own,session)}};
   })().finally(()=>statusRequest=null);
   return statusRequest;
 }
@@ -272,7 +294,14 @@ async function voice(input) {
     const state=action==='delegate'
       ? await request('/api/dj-agent',{action:'message',source:'voice',text:input.text,
           messageId:input.messageId,sessionId:input.sessionId,queueMode:'steer',approveRequest:true},token,15000)
-      : await request('/api/dj-agent',undefined,token);
+      : await request(`/api/dj-agent?voiceStopRequestId=${encodeURIComponent(input.messageId)}`,undefined,token);
+    const stop=state.voiceStopRequest;
+    if(stop?.id===input.messageId&&typeof stop.current==='boolean'&&Object.hasOwn(STOP_MESSAGES,stop.status)){
+      const status=stop.current?stop.status:'superseded';
+      const working=status==='pending';
+      const message=status===stop.status?activityText(stop.message,400)||STOP_MESSAGES[status]:STOP_MESSAGES[status];
+      return {message,working,phase:working?'stopping':state.status,freshStart:false,stopStatus:status};
+    }
     const reply=state.messages?.find(m=>m.id===input.messageId+'-reply');
     const playback=state.playbackRequest?.id===input.messageId?state.playbackRequest:null;
     const control=state.copilotControl?.id===input.messageId?state.copilotControl:null;

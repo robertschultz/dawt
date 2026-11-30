@@ -47,7 +47,7 @@ before(async () => {
     }
     else if (req.url === '/api/set-session' || req.url === '/api/library') result = session;
     else if (req.url === '/api/voice') result = voice;
-    else if (req.url === '/api/dj-agent') result = agent;
+    else if (req.url.split('?')[0] === '/api/dj-agent') result = agent;
     else { res.writeHead(404); result = { error: 'Fixture endpoint missing.' }; }
     res.end(JSON.stringify(result));
   });

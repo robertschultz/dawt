@@ -42,6 +42,22 @@ function directTransport(text,parts,previousEndMs){
   }
   return null;
 }
+export function finalDelegatedMessage(result, awaitingStop=false) {
+  if(awaitingStop&&(result.working||!['confirmed','unconfirmed','superseded'].includes(result.stopStatus)))
+    return 'Deck pause is still unconfirmed. Check VirtualDJ.';
+  return result.message||(result.working?'Hyphy Engine is still working.':'Hyphy Engine finished the request.');
+}
+
+export async function delegatedProgress(action, input, remaining, awaitingStop) {
+  try {
+    return await action(input, awaitingStop ? AbortSignal.timeout(Math.ceil(remaining)) : undefined);
+  } catch (error) {
+    if (!awaitingStop) throw error;
+    // Retain the known Stop request if its read failed. Never send Stop again.
+    return null;
+  }
+}
+
 export class LiveVoiceClient {
   constructor({request,onState=()=>{},onTranscript=()=>{},onDelegate=()=>{},operatorSpeaking=()=>false,
                mediaDevices=globalThis.navigator?.mediaDevices,Peer=globalThis.RTCPeerConnection,

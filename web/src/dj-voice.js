@@ -1,4 +1,4 @@
-import { LiveVoiceClient } from './afterhours/live-voice.js';
+import { LiveVoiceClient, delegatedProgress, finalDelegatedMessage } from './afterhours/live-voice.js';
 
 export function movementFeedback(text) {
   const phrase=text.toLowerCase().trim();
@@ -56,10 +56,10 @@ class SpeechMeter {
   }
 }
 
-async function action(data) {
+async function action(data,signal) {
   const response=await fetch('/dj-voice',{
     method:'POST',headers:{'content-type':'application/json','x-dot-afterhours':'1'},
-    body:JSON.stringify(data),keepalive:data.action==='end'
+    body:JSON.stringify(data),keepalive:data.action==='end',signal
   });
   if(!response.headers.get('content-type')?.includes('application/json'))
     throw Error('Hyphy Engine Talk is unavailable.');
@@ -142,9 +142,11 @@ export function bindDotVoice({button,notice,label,hear,onReady=()=>{},onEngage=(
     let announced='';
     try{
       let result=await action({action:'delegate',text,messageId,sessionId});
+      const awaitingStop=result.stopStatus==='pending';
       if(result.freshStart)onPlayRequest();
-      const deadline=Date.now()+45000;
-      while(result.working&&session.sessionId===sessionId&&session.ready&&Date.now()<deadline){
+      const deadline=performance.now()+45000;
+      while(result.working&&(!awaitingStop||result.stopStatus==='pending')
+          &&session.sessionId===sessionId&&session.ready&&performance.now()<deadline){
         workPhase=result.phase||'';
         if(result.message&&result.message!==previous){
           session.context(result.message);
@@ -156,10 +158,13 @@ export function bindDotVoice({button,notice,label,hear,onReady=()=>{},onEngage=(
         }
         await new Promise(resolve=>setTimeout(resolve,850));
         if(session.sessionId!==sessionId||!session.ready)return;
-        result=await action({action:'progress',messageId,sessionId});
+        const remaining=deadline-performance.now();
+        if(remaining<=0)break;
+        const progress=await delegatedProgress(action,{action:'progress',messageId,sessionId},remaining,awaitingStop);
+        if(progress&&(!awaitingStop||performance.now()<deadline))result=progress;
       }
       if(session.sessionId===sessionId&&session.ready)
-        session.result(result.message||(result.working?'Hyphy Engine is still working.':'Hyphy Engine finished the request.'),id);
+        session.result(finalDelegatedMessage(result,awaitingStop),id);
     }catch(error){
       if(session.sessionId===sessionId&&session.ready)session.result(error.message,id);
     }finally{

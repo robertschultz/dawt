@@ -7,7 +7,7 @@ import { createVirtualDJOutput } from './virtualdj-audio.js';
 import { createTalkMix } from '../../src/talk-mix.js';
 import { displayTrackTitle } from './display-track-title.mjs';
 import { upNext } from './up-next.mjs';
-import { PROGRAM_MAX_AGE_MS, programSample } from './program-clock.mjs';
+import { PROGRAM_MAX_AGE_MS, programSample, programTransport } from '../../src/program-clock.mjs';
 const clamp = (value,min,max) => Math.max(min,Math.min(value,max));
 function clockText(seconds) {
   const whole=Math.floor(seconds);
@@ -308,7 +308,7 @@ transport.addEventListener('click',()=>{
   const setting=pacing.value;
   const timing=setting.startsWith('blend-')?{blendSeconds:Number(setting.slice(6))}:
     setting==='standard'?{}:{seconds:Number(setting)};
-  void nativeAction(stopping?{action:'stop'}:{action:'start',...timing},stopping?'pause':'cue');
+  void nativeAction(stopping?{action:'stop'}:{action:'start',...timing},stopping?null:'cue');
 });
 mix.addEventListener('click',()=>void nativeAction({action:'mix'},'mix'));
 
@@ -323,8 +323,12 @@ async function pollNative() {
     const current=data.program;
     if(!response.ok||!data.state)throw Error('Hyphy Engine is offline. Start the local engine to use music and Talk.');
     nativeState=data.state;
-    if(current?.playing&&!follow?.program?.playing)mark('play');
-    else if(follow?.program?.playing&&!current?.playing)mark('pause');
+    const receivedAt=performance.now();
+    const sample=programSample(current,follow?.sample,receivedAt,Date.now());
+    const nextFollow={program:current,telemetry:data.telemetry,receivedAt,sample};
+    const {playing,paused}=programTransport(nextFollow,receivedAt,nativeState.phase);
+    if(playing&&!follow?.program?.playing)mark('play');
+    else if(paused&&follow?.program?.playing)mark('pause');
     else if(followKey&&current?.current&&followKey!==current.current){
       nativeError='';
       mark('handoff');
@@ -332,9 +336,7 @@ async function pollNative() {
     else if(current?.sessionPhase==='mixing'&&follow?.program?.sessionPhase!=='mixing')mark('mix');
     else if(current?.playing&&Math.abs(current.clock?.bpm-(follow?.program?.clock?.bpm||current.clock?.bpm))>=.65)mark('tempo');
     followKey=current?.current||'';
-    const receivedAt=performance.now();
-    const sample=programSample(current,follow?.sample,receivedAt,Date.now());
-    follow={program:current,telemetry:data.telemetry,receivedAt,sample};
+    follow=nextFollow;
     const crate=new Map((current?.library||[]).map(track=>[track.id,track]));
     for(const track of [...nativeState.order,...nativeState.candidates])crate.set(track.id,track);
     liveLibrary=[...crate.values()];
@@ -359,14 +361,9 @@ async function pollNative() {
 
 function liveFrame() {
   const p=follow?.program,t=follow?.telemetry;
-  const now = performance.now();
-  const valid = p && now-follow.receivedAt<PROGRAM_MAX_AGE_MS;
+  const {valid,playing:transportPlaying,paused,age,recordFinished}=programTransport(follow,performance.now(),nativeState?.phase);
   const clock = p?.clock;
   const bpm = Number.isFinite(clock?.bpm) ? clock.bpm : 120;
-  const ageMs = Math.max(0,now-(follow?.sample?.sampledAt??now));
-  const age = Math.min(ageMs,PROGRAM_MAX_AGE_MS)/1000;
-  const transportFresh = valid&&ageMs<PROGRAM_MAX_AGE_MS;
-  const transportPlaying = Boolean(transportFresh&&p.playing);
   const playing = transportPlaying&&Number.isFinite(clock?.beatPosition);
   const recordingPlaying = Boolean(transportPlaying&&p.current);
   const deck = p?.current && t?.decks?.[1]?.id === p.current ? 1 : 0;
@@ -380,12 +377,12 @@ function liveFrame() {
   const trackProgress=trackDuration!==null&&trackElapsed!==null ? trackElapsed/trackDuration : -1;
   const transitionIn=valid&&playing&&Number.isFinite(p.transitionInSeconds)
     ? Math.max(0,p.transitionInSeconds-age) : null;
-  const trackPaused=Boolean(transportFresh&&trackTitle&&p.playing===false&&trackProgress>.001&&nativeState?.phase!=='completed');
+  const trackPaused=Boolean(paused&&trackTitle&&trackProgress>.001&&nativeState?.phase!=='completed');
   return {trackTitle:trackTitle||'',trackArtist:valid?current?.artist||'':'',
     artworkUrl:valid?current?.artworkPath||current?.artworkUrl||'':'',
-    trackProgress,trackDuration,trackElapsed,transitionIn,trackPaused,recordingPlaying,
+    trackProgress,trackDuration,trackElapsed,transitionIn,trackPaused,recordingPlaying,transportPaused:paused,
     currentRecord:valid?p.current||'':'',currentGenre:valid?current?.genre||'':'',
-    recordFinished:Boolean(valid&&!playing&&['completed','stopped'].includes(nativeState?.phase)),
+    recordFinished,
     beat,bpm,playing,energy:playing?current?.energy||.45:0,bass:0,level:0,deck,fader,
     incoming:1-deck,progress:0,mixing:p?.sessionPhase==='mixing',
     deckA:t?.decks?.[0]?.playing?1:0,deckB:t?.decks?.[1]?.playing?1:0,
