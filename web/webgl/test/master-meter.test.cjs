@@ -1,0 +1,31 @@
+const assert=require('node:assert/strict');
+const {lstat,mkdtemp,readFile,rm,symlink,writeFile}=require('node:fs/promises');
+const {tmpdir}=require('node:os');
+const {join}=require('node:path');
+const {test}=require('node:test');
+const {openMasterMeterFile}=require('../src/master-meter.cjs');
+
+test('a meter file is new, private and capped at complete numeric windows',async t=>{
+  const directory=await mkdtemp(join(tmpdir(),'stage-master-meter-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  const path=join(directory,'master.jsonl');
+  const row={schemaVersion:1,rmsDbfs:-20,peakDbfs:-14,railSamples:0,frames:2400};
+  const line=JSON.stringify(row)+'\n';
+  const reports=[];
+  const sink=openMasterMeterFile(path,{maxBytes:Buffer.byteLength(line),onStop:reason=>reports.push(reason)});
+  sink.write(row);
+  sink.write({...row,railSamples:10});
+  await sink.close();
+  assert.equal((await lstat(path)).mode&0o777,0o600);
+  assert.equal(await readFile(path,'utf8'),line);
+  assert.equal(reports.length,1);
+  assert.match(reports[0],/file limit/);
+  assert.throws(()=>openMasterMeterFile(path),{code:'EEXIST'});
+  assert.throws(()=>openMasterMeterFile('relative-master.jsonl'),/absolute path/);
+  const other=join(directory,'other.jsonl');
+  const link=join(directory,'untrusted-link.jsonl');
+  await writeFile(other,'original');
+  await symlink(other,link);
+  assert.throws(()=>openMasterMeterFile(link));
+  assert.equal(await readFile(other,'utf8'),'original');
+});

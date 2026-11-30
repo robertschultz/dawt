@@ -17,10 +17,10 @@ class Response extends EventEmitter {
   tags(){return this.chunks.map(chunk=>chunk.toString('ascii',0,4));}
 }
 
-function fixture() {
+function fixture(onMasterWindow) {
   const input=Object.assign(new EventEmitter(),{bind(){},close(){}});
   const probes=[],statusProbes=[],timers=new Map();
-  let now=0,sequence=0;
+  let now=0,wallOffset=0,sequence=0;
   input.send=(message,port,host)=>{
     assert.equal(port,18777);
     assert.equal(host,'127.0.0.1');
@@ -29,7 +29,7 @@ function fixture() {
     if(action==='status')statusProbes.push(token);
     else probes.push({token,sentAt:Number(sentAt),generation:Number(generation),sender:Number(sender)});
   };
-  const relay=createVirtualDJAudio(8176,{input,clock:()=>now,wallClock:()=>origin+now,
+  const relay=createVirtualDJAudio(8176,{input,clock:()=>now,wallClock:()=>origin+now+wallOffset,onMasterWindow,
     repeat(tick,ms){timers.set(ms,tick);return {unref(){}};},cancel(){}});
   function connect(query=`routeListener=${first}`){
     const response=new Response();
@@ -41,17 +41,21 @@ function fixture() {
   const ack=(probe,generation=probe.generation,sender=probe.sender,peer=route)=>
     reply(`DAWT2 muted ${probe.token} ${generation} ${sender}`,peer);
   const status=(mode,generation=1,port=4444)=>reply(`DAWT2 route ${statusProbes.at(-1)} ${mode} ${generation} ${port}`);
-  function pcm(generation=1,port=4444){
-    const packet=Buffer.alloc(20);
+  function pcm(generation=1,port=4444,{rate=48_000,frames=1,seq=sequence,left=1024,right=0}={}){
+    sequence=(seq+1)>>>0;
+    const packet=Buffer.alloc(16+frames*4);
     packet.write('CWPC');
-    packet.writeUInt32LE(48_000,4);
-    packet.writeUInt32LE(sequence++,8);
+    packet.writeUInt32LE(rate,4);
+    packet.writeUInt32LE(seq,8);
     packet.writeUInt16LE(generation,12);
-    packet.writeUInt16LE(1,14);
-    packet.writeInt16LE(1024,16);
+    packet.writeUInt16LE(frames,14);
+    for(let offset=16;offset<packet.length;offset+=4){
+      packet.writeInt16LE(left,offset);
+      packet.writeInt16LE(right,offset+2);
+    }
     input.emit('message',packet,{address:'127.0.0.1',port});
   }
-  return {relay,connect,reply,ack,status,pcm,probes,now:set=>{now=set;},
+  return {relay,connect,reply,ack,status,pcm,probes,statusProbes,now:set=>{now=set;},wall:set=>{wallOffset=set;},
     flush:()=>timers.get(20)(),renew:()=>timers.get(350)()};
 }
 
@@ -237,3 +241,176 @@ for(const firstAck of [false,true]){
     assert.deepEqual(manual.tags(),['CWR2','CWPC']);
   });
 }
+
+function meterFixture() {
+  const rows=[];
+  const capture=fixture(row=>rows.push(row));
+  function window(start,{generation=1,port=4444,...signal}={}){
+    for(let n=0;n<10;n++){
+      capture.now(start+n*5);
+      capture.pcm(generation,port,{frames:240,...signal});
+    }
+  }
+  return {...capture,rows,window};
+}
+
+test('passive metering measures exact silent, stereo and rail windows and only reads route status',()=>{
+  const {rows,window,relay,renew,status,probes,statusProbes,now}=meterFixture();
+  window(0,{left:0,right:0});
+  assert.equal(rows[0].route,'unknown');
+  assert.deepEqual([rows[0].rmsDbfs,rows[0].peakDbfs,rows[0].railSamples],[-120,-120,0]);
+  assert.equal(rows[0].firstReceivedAtMs,origin);
+  assert.equal(rows[0].receivedAtMs,origin+45);
+  now(49);
+  renew();
+  status('device');
+  window(50,{left:8192,right:8192});
+  assert.deepEqual([rows[1].rmsDbfs,rows[1].peakDbfs],[-12.04,-12.04]);
+  assert.equal(rows[1].firstFrame,2400);
+  assert.equal(rows[1].frames,2400);
+  assert.equal(rows[1].route,'device');
+  assert.equal(rows[1].routeReadbackMonotonicMs,49);
+  window(100,{left:-32767,right:32767});
+  assert.equal(rows[2].railSamples,4800);
+  assert.equal(typeof rows[2].meterId,'string');
+  assert.equal(rows[0].meterId,rows[2].meterId);
+  assert.equal(rows[2].captureGeneration,1);
+  assert.equal(rows[2].receiptMonotonicMs,145);
+  assert.equal(rows.some(row=>Object.values(row).some(value=>Array.isArray(value)||Buffer.isBuffer(value))),false);
+  assert.equal(relay.status().browserOutput,false);
+  assert.equal(relay.status().deviceMuted,false);
+  assert.equal(statusProbes.length,1);
+  assert.deepEqual(probes,[]);
+});
+
+test('capture replacement and old-helper route replies cannot bridge master-meter signals',()=>{
+  const {rows,window,pcm,now,renew,status,relay,probes}=meterFixture();
+  window(0);
+  now(50);
+  renew();
+  status('device');
+  window(55);
+  assert.equal(rows[1].route,'device');
+  now(110);
+  pcm(1,4555,{frames:240,left:0});
+  renew();
+  status('device',1,4444);
+  assert.equal(relay.status().physicalRoute,'device'); // Device witness is for the old helper.
+  window(115,{port:4555,left:0});
+  assert.equal(rows[2].route,'unknown');
+  assert.equal(rows[2].firstFrame,0);
+  assert.equal(rows[2].captureGeneration,rows[1].captureGeneration);
+  assert.notEqual(rows[2].captureRevision,rows[1].captureRevision);
+  assert.notEqual(rows[2].segment,rows[1].segment);
+  now(170);
+  renew();
+  status('device',1,4555);
+  window(175,{port:4555});
+  window(225,{port:4555});
+  assert.equal(rows.at(-1).route,'device');
+  assert.deepEqual(probes,[]);
+});
+
+test('sequence wrap is continuous, but gaps, sample-rate changes and clock jumps discard partial windows',()=>{
+  const {rows,pcm,now,wall}=meterFixture();
+  pcm(1,4444,{frames:240,seq:0xffffffff-4,left:8192,right:8192});
+  for(let n=1;n<10;n++){
+    now(n*5);
+    pcm(1,4444,{frames:240,left:8192,right:8192});
+  }
+  assert.equal(rows[0].lastSequence,4);
+  assert.equal(rows[0].firstFrame,0);
+  now(55);
+  pcm(1,4444,{frames:240,left:8192,right:8192});
+  now(60);
+  pcm(1,4444,{frames:240,seq:7,left:0});
+  for(let n=1;n<10;n++){
+    now(60+n*5);
+    pcm(1,4444,{frames:240,left:0});
+  }
+  assert.equal(rows[1].firstSequence,7);
+  assert.equal(rows[1].segment,rows[0].segment+1);
+  assert.equal(rows[1].firstFrame,0);
+  assert.equal(rows[1].rmsDbfs,-120);
+  now(110);
+  pcm(1,4444,{frames:240,left:8192,right:8192});
+  for(let n=0;n<19;n++){
+    now(116+n*5);
+    pcm(1,4444,{rate:44_100,frames:240,left:0});
+  }
+  assert.equal(rows[2].sampleRate,44_100);
+  assert.equal(rows[2].frames,2205);
+  assert.equal(rows[2].rmsDbfs,-120);
+  assert.equal(rows[2].lastPacketFrameExclusive,45);
+  assert.equal(rows[3].firstSequence,rows[2].lastSequence);
+  assert.equal(rows[3].firstPacketFrame,45);
+  wall(-800);
+  for(let n=0;n<10;n++){
+    now(225+n*5);
+    pcm(1,4444,{rate:44_100,frames:240,left:8192,right:8192});
+  }
+  assert.equal(rows[4].segment,rows[3].segment+1);
+  assert.equal(rows[4].firstFrame,0);
+  assert.equal(rows[4].rmsDbfs,-12.04);
+});
+
+test('meter windows never claim or release an existing browser route',()=>{
+  const {rows,window,connect,ack,now,renew,status,probes,relay,flush}=meterFixture();
+  const owner=connect();
+  window(0);
+  now(50);
+  ack(probes[0]);
+  window(55);
+  flush();
+  assert.deepEqual(owner.tags(),['CWR2','CWPC']);
+  assert.equal(rows[1].route,'unknown'); // The mute acknowledgement is not a read-only witness.
+  now(110);
+  renew();
+  status('browser');
+  window(115);
+  flush();
+  assert.equal(rows[2].route,'browser');
+  assert.equal(relay.status().browserReady,true);
+  assert.equal(relay.status().deviceMuted,true);
+  assert.deepEqual(owner.tags(),['CWR2','CWPC','CWPC']);
+  assert.equal(probes.length,1);
+});
+
+test('contiguous sequences do not hide a receipt gap under a still-fresh device witness',()=>{
+  const {rows,window,pcm,now,renew,status}=meterFixture();
+  window(0);
+  now(50);
+  renew();
+  status('device');
+  for(const at of [55,60,65,70,75,595,600,605,610,615]){
+    if(at===595){
+      now(590);
+      renew();
+    }
+    now(at);
+    pcm(1,4444,{frames:240,left:8192,right:8192});
+    if(at===595)status('device'); // Delayed response to a pre-boundary request.
+  }
+  assert.equal(rows.length,1);
+  for(const at of [620,625,630,635,640]){
+    now(at);
+    pcm(1,4444,{frames:240,left:8192,right:8192});
+  }
+  assert.equal(rows.length,2);
+  const resumed=rows[1];
+  assert.equal(resumed.segment,rows[0].segment+1);
+  assert.equal(resumed.segmentStartReason,'receipt-gap');
+  assert.equal(resumed.firstFrame,0);
+  assert.equal(resumed.firstReceiptMonotonicMs,595);
+  assert.equal(resumed.rmsDbfs,-12.04);
+  assert.equal(resumed.route,'unknown');
+  window(645);
+  assert.equal(rows[2].segment,resumed.segment);
+  assert.equal(rows[2].route,'unknown');
+  now(695);
+  renew();
+  status('device');
+  window(700);
+  assert.equal(rows[3].segment,resumed.segment);
+  assert.equal(rows[3].route,'device');
+});
