@@ -34,6 +34,7 @@ export function liveScan(dig,now=Date.now()/1000){
 }
 
 export function resolveActivity({isNative,state,agent,nativeError,operation,frame,next,selection,gesture,recent,ramp,voiceWork,talkPhase}) {
+  if(isNative&&state?.playbackBlock)return item(state.playbackBlock.title,state.playbackBlock.detail);
   if(isNative&&nativeError)return item('Hyphy Engine needs attention',nativeError);
   if(operation&&operations[operation.name])return item(operations[operation.name],operation.detail,true);
   if(state?.phase==='mixing'||frame.mixing){

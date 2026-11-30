@@ -88,7 +88,21 @@ function publicScan(scan){
     examined:scan.examined,added:scan.added,termExamined:scan.termExamined,termAdded:scan.termAdded,
     latest:scan.latest&&{title:activityText(scan.latest.title,120),artist:activityText(scan.latest.artist,100)}};
 }
+function playbackBlock(session){
+  if(session.resumeBlocked!==true||session.active!==false)return null;
+  const title=session.phase==='stopped'?'Playback paused for deck check':'Restart blocked for deck check';
+  const pending=session.cleanupPending;
+  const rows=pending?.analysis;
+  if(pending?.unknown||pending?.ramps?.length||pending?.loops?.length||!Array.isArray(rows)||!rows.length||
+    !rows.every(row=>row?.identityChanged===true&&row.identityUnconfirmed!==true&&(row.deck===3||row.deck===4))){
+    return {title,detail:'Afterhours needs to verify the deck controls. Check the decks in VirtualDJ before restarting.'};
+  }
+  const decks=[3,4].filter(deck=>rows.some(row=>row.deck===deck)).map(deck=>deck===3?'C':'D');
+  if(decks.length===1)return {title,detail:`Afterhours found a different recording on spare deck ${decks[0]}. Check that deck in VirtualDJ before restarting.`};
+  return {title,detail:'Afterhours found different recordings on spare decks C and D. Check those decks in VirtualDJ before restarting.'};
+}
 function publicState(session){
+  const block=playbackBlock(session);
   const index=session.index;
   const offset=session.active&&Number.isInteger(index) ? Math.max(0,index-2) : 0;
   const staged=session.queuedUpdate;
@@ -96,7 +110,7 @@ function publicState(session){
     ? session.mixPlans?.[index] : null;
   const nextId=session.active&&Number.isInteger(index)&&index>=0?session.order?.[index+1]?.id:null;
   return {id:session.id,phase:session.phase,active:session.active,index:Number.isInteger(index)?index-offset:index,
-    message:session.message,queueTotal:session.order?.length??0,startedAt:session.startedAt,planId:session.executionPlan?.id||null,
+    message:block?.detail??session.message,playbackBlock:block,queueTotal:session.order?.length??0,startedAt:session.startedAt,planId:session.executionPlan?.id||null,
     blendFrom:session.phase==='mixing' ? activityText(session.order?.[index]?.title,120) : '',
     blendTitle:session.phase==='mixing' ? activityText(session.order?.find(t=>t.id===session.activeHandoff?.to)?.title ||
       session.order?.[index+1]?.title,120) : '',
@@ -106,10 +120,10 @@ function publicState(session){
     tempo:session.tempoControl&&{status:session.tempoControl.status,targetBpm:session.tempoControl.targetBpm},
     nextBlend:nextId&&typeof transition?.label==='string'&&typeof transition.reason==='string'
       ? {nextId,label:transition.label.slice(0,60),reason:transition.reason.slice(0,145)} : null,
-    search:publicScan(session.catalogSearch),
-    dig:publicScan(session.crateDig),
-    events:(session.events||[]).slice(-14).map(row=>({at:row.at,kind:activityText(row.kind,30),text:activityText(row.text)})),
-    analysis:session.backgroundAnalysis&&{status:session.backgroundAnalysis.status,message:session.backgroundAnalysis.message},
+    search:block?null:publicScan(session.catalogSearch),
+    dig:block?null:publicScan(session.crateDig),
+    events:(block?[]:(session.events||[]).slice(-14)).map(row=>({at:row.at,kind:activityText(row.kind,30),text:activityText(row.text)})),
+    analysis:block?null:session.backgroundAnalysis&&{status:session.backgroundAnalysis.status,message:session.backgroundAnalysis.message},
     startup:session.startup&&{status:session.startup.status},
     rolling:session.active&&session.rollingQueue&&{status:session.rollingQueue.status},
     stagedStatus:['needs-analysis','analyzing','ready','blocked'].includes(staged?.status)?staged.status:null,

@@ -255,3 +255,80 @@ test('the booth distinguishes a staged record from the committed Up Next across 
   assert.equal(snapshot.program.nextTrack.id, ids[2]);
   assert.deepEqual(snapshot.state.staged, []);
 });
+
+test('the blocked restart shows spare deck changes ahead of stale agent activity', async () => {
+  const {resolveActivity} = await import('../dj-activity.js');
+  const privateText = 'private: file:///Users/fixture/Music/spare.wav';
+  const privateRecording = 'guarded-recording-not-public';
+  Object.assign(session, {
+    phase: 'stopped', active: false, resumeBlocked: true, message: privateText,
+    cleanupPending: {analysis: [
+      {deck: 4, identityChanged: true, selectionId: privateRecording, error: privateText},
+      {deck: 3, identityChanged: true, baseline: {settings: privateText}},
+      {deck: 4, identityChanged: true},
+    ]},
+    lastError: privateText,
+    catalogSearch: {status: 'error', message: privateText},
+    crateDig: {status: 'digging', term: privateRecording, updated: Date.now() / 1000},
+    backgroundAnalysis: {status: 'analyzing', message: privateText},
+    events: [{kind: 'analysis', text: privateText}],
+  });
+  agent = {status: 'evaluating', evaluating: true, message: 'Looking for a track',
+    reasoning: {rounds: [{status: 'evaluating', steps: [{text: 'Looking through old results'}]}]}};
+
+  const {state} = await adapter.getState();
+  const oldAgent = await adapter.getActivity();
+  const title = 'Playback paused for deck check';
+  const detail = 'Afterhours found different recordings on spare decks C and D. Check those decks in VirtualDJ before restarting.';
+  assert.deepEqual(state.playbackBlock, {title, detail});
+  assert.equal(state.message, detail);
+  assert.equal(state.search, null);
+  assert.equal(state.dig, null);
+  const published = JSON.stringify(state);
+  assert.ok(!published.includes(privateText));
+  assert.ok(!published.includes(privateRecording));
+  assert.ok(!published.includes('cleanupPending'));
+  assert.ok(!published.includes('resumeBlocked'));
+  assert.deepEqual(resolveActivity({isNative: true, state, agent: oldAgent, frame: {mixing: true},
+    operation: {name: 'start', detail: 'Trying to start'}, nativeError: privateText, voiceWork: 'evaluating'}),
+  {title, detail, busy: false});
+
+  Object.assign(session, {resumeBlocked: false, phase: 'discovering',
+    catalogSearch: {status: 'searching', message: 'Checking the crate'},
+    crateDig: {status: 'digging', term: 'house'}});
+  const unblocked = (await adapter.getState()).state;
+  assert.equal(unblocked.search.status, 'searching');
+  assert.equal(unblocked.dig.term, 'house');
+  assert.deepEqual(requests(), []);
+});
+
+test('guard summaries distinguish one spare deck, an unknown guard, and an ordinary stop or Hold', async () => {
+  const {resolveActivity} = await import('../dj-activity.js');
+  Object.assign(session, {phase: 'stopped', active: false, resumeBlocked: true,
+    cleanupPending: {analysis: [{deck: 4, identityChanged: true}]}});
+  let {state} = await adapter.getState();
+  assert.match(state.playbackBlock.detail, /spare deck D\. Check that deck/);
+
+  session.cleanupPending = {analysis: [{deck: 3, identityUnconfirmed: true}], unknown: true};
+  ({state} = await adapter.getState());
+  assert.equal(state.playbackBlock.detail,
+    'Afterhours needs to verify the deck controls. Check the decks in VirtualDJ before restarting.');
+  session.phase = 'takeover';
+  ({state} = await adapter.getState());
+  assert.equal(state.playbackBlock.title, 'Restart blocked for deck check');
+
+  session.phase = 'stopped';
+  session.resumeBlocked = false;
+  ({state} = await adapter.getState());
+  assert.equal(state.playbackBlock, null);
+  const stoppedActivity = resolveActivity({isNative: true, state, frame: {playing: false}});
+  assert.equal(stoppedActivity.title, '');
+
+  Object.assign(session, {phase: 'playing', active: true, copilot: {held: true}});
+  ({state} = await adapter.getState());
+  assert.equal(state.handoffHeld, true);
+  assert.equal(state.playbackBlock, null);
+  const holdActivity = resolveActivity({isNative: true, state, frame: {playing: true}});
+  assert.equal(holdActivity.title, '');
+  assert.deepEqual(requests(), []);
+});
