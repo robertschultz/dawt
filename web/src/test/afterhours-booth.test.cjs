@@ -360,12 +360,35 @@ test('Activity follows a Curator lookup and explains an automatic mix hold', asy
   Object.assign(session, {active: false, phase: 'takeover',
     rollingQueue: {status: 'held', reason: 'verified-exit', internal: 'private scope'}});
   const {state} = await adapter.getState();
-  assert.deepEqual(state.rolling, {status: 'held', reason: 'verified-exit'});
+  assert.deepEqual(state.rolling, {status: 'held', reason: 'verified-exit', currentId: null});
   assert.deepEqual(await activity(false, true), {title: 'Automatic mixing paused',
     detail: 'No verified transition was available. The current track is still playing.', busy: false});
   assert.deepEqual(await activity(false), {title: 'Automatic mixing paused',
     detail: 'No verified transition was available.', busy: false});
   session.phase = 'stopped';
   assert.equal((await adapter.getState()).state.rolling, false);
+  assert.deepEqual(requests(), []);
+});
+
+test('a held recording stays identifiable beyond the first twelve published queue rows', async () => {
+  const {upNext} = await import('../../webgl/src/up-next.mjs');
+  const order = Array.from({length: 18}, (_, index) => ({
+    ...records[0], id: 'virtualdj:' + index.toString(16).padStart(64, '0'), title: `Track ${index + 1}`,
+  }));
+  const current = order[16].id;
+  const successor = order[17];
+  const sampledAtUnixMs = Date.now();
+  Object.assign(session, {order, index: 16, active: false, phase: 'takeover',
+    startedAt: sampledAtUnixMs / 1000 - 60, copilot: {mode: 'off'},
+    rollingQueue: {status: 'held', reason: 'verified-exit'}});
+  program = {session: session.id, sessionPhase: 'takeover', current, playing: true,
+    nextTrack: successor, transitionInSeconds: 1, clock: {sampledAtUnixMs}};
+
+  const feed = await adapter.getState();
+  assert.equal(feed.state.order.some(track => track.id === current), false);
+  assert.equal(feed.state.rolling.currentId, current);
+  assert.deepEqual(upNext({currentId: current, program: feed.program, queue: feed.state, playing: true}), {
+    upcoming: null, timingMatches: false, visible: true, state: 'held', recordingId: '', label: 'Queue on hold',
+  });
   assert.deepEqual(requests(), []);
 });

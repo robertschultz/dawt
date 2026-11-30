@@ -119,6 +119,21 @@ test('a held active queue can explain progress without inventing a track', () =>
   assert.equal(project({ ...held, stagedStatus: 'needs-review' }).state, 'awaiting');
 });
 
+test('only the verified playing record can keep Up Next visible during an automatic handoff hold', () => {
+  const hold = {active: false, phase: 'takeover', index: 1, current: 1, next: 2,
+    rolling: {status: 'held', reason: 'verified-exit', currentId: tracks[1].id}};
+  assert.deepEqual(project(hold), {upcoming: null, timingMatches: false, visible: true,
+    state: 'held', recordingId: '', label: 'Queue on hold'});
+  for (const change of [{playing: false}, {current: 3}, {programPhase: 'playing'},
+    {programSession: 'older-run'}, {sampledAtUnixMs: startedAt * 1000 - 1}, {rolling: false},
+    {rolling: {status: 'held', reason: 'manual-takeover', currentId: tracks[1].id}}]) {
+    assert.equal(project({...hold, ...change}).visible, false, JSON.stringify(change));
+  }
+  const resumed = project({current: 1, next: 2});
+  assert.equal(resumed.recordingId, tracks[2].id);
+  assert.equal(resumed.timingMatches, true);
+});
+
 test('finished analysis does not mask a new search or hold', () => {
   const tail = { order: tracks.slice(0, 1), analysis: { status: 'ready' } };
   assert.equal(project({ ...tail, search: { status: 'reading' } }).state, 'searching');
