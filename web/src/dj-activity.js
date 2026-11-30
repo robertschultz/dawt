@@ -43,13 +43,17 @@ export function resolveActivity({isNative,state,agent,nativeError,operation,fram
   }
 
   if(isNative&&state){
+    const rolling=state.rolling?.reason;
+    if(rolling==='verified-exit')return item('Automatic mixing paused',
+      (frame.recordingPlaying??frame.playing)?'No verified transition was available. The current track is still playing.':
+        'No verified transition was available.');
     const search=state.search;
     if(searching(search)){
       const record=[search.latest?.title,search.latest?.artist].filter(Boolean).join(' · ');
       return item(search.status==='queued'?'Crate search queued':'Searching the crate',
         [search.term,record?`Checking ${record}`:''].filter(Boolean).join(' · ')||search.message,true);
     }
-    if(search?.status==='error')return item('Crate search paused',search.message);
+    if(search?.status==='error'&&rolling!=='curator-pending')return item('Crate search paused',search.message);
     if(state.tempo?.status==='ramping'){
       const target=bpm(state.tempo.targetBpm);
       return item('Adjusting tempo',target?`Moving toward ${target}`:'Hyphy Engine is changing deck speed',true);
@@ -58,6 +62,7 @@ export function resolveActivity({isNative,state,agent,nativeError,operation,fram
     if(state.startup?.status==='handoff-held')return item('Next handoff on hold',state.message);
     if(['queued','analyzing'].includes(state.analysis?.status))
       return item('Preparing the next track',state.analysis.message,true);
+    if(rolling==='curator-pending')return item('Finding another track','Waiting for Curator’s results.',true);
     if(enginePhases[state.phase]&&state.phase!=='mixing')return item(enginePhases[state.phase],state.message,true);
   }
   const nativeBlend=isNative&&state?.nextBlend?.nextId&&state.nextBlend.nextId===next?.id
