@@ -1,3 +1,5 @@
+import { displayTrackTitle } from './display-track-title.mjs';
+
 const labels = {
   preparing: 'Preparing the next track',
   searching: 'Finding a track',
@@ -43,6 +45,6 @@ export function upNext({ currentId, program, queue, playing }) {
 
   return {
     upcoming, timingMatches, visible: state !== 'hidden', state, recordingId: upcoming?.id || '',
-    label: upcoming ? [upcoming.title, upcoming.artist].filter(Boolean).join(' · ') : labels[state] || '',
+    label: upcoming ? [displayTrackTitle(upcoming.title), upcoming.artist].filter(Boolean).join(' · ') : labels[state] || '',
   };
 }
