@@ -192,7 +192,18 @@ private final class Capture {
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             if ProcessInfo.processInfo.systemUptime >= self.browserLeaseUntil && (self.browserOutput || !self.routeVerified) {
-                _ = self.setBrowserOutput(false)
+                if !self.setBrowserOutput(false) {
+                    // A failed Core Audio write/readback must not keep a potentially
+                    // muted tap running. Teardown synchronizes with the route queue.
+                    self.routeTimer?.cancel()
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self else { return }
+                        fputs("Hyphy Stage could not restore device output. Closing the capture tap.\n", stderr)
+                        self.stop()
+                        exit(1)
+                    }
+                    return
+                }
             }
             let capacity = 96
             var buffer = [UInt8](repeating: 0, count: capacity)
@@ -288,9 +299,9 @@ private final class Capture {
     }
 
     func stop() {
-        routeTimer?.cancel()
-        routeTimer = nil
         let routeTail = routeQueue.sync {
+            routeTimer?.cancel()
+            routeTimer = nil
             if routeSocket >= 0 { Darwin.close(routeSocket); routeSocket = -1 }
             return browserLeaseUntil - ProcessInfo.processInfo.systemUptime
         }

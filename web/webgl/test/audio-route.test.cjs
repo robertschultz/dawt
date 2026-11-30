@@ -70,7 +70,7 @@ test('a PCM-only or stale legacy helper leaves the device route alone and never 
   assert.equal(relay.status().capture,true);
   assert.equal(relay.status().browserReady,false);
   assert.equal(relay.status().deviceMuted,null);
-  assert.equal(probes.length,2);
+  assert.equal(probes.length,1);
   assert.equal(connect('').status,426);
   assert.equal(connect(`listener=${second}&claim=1`).status,426);
   assert.equal(connect(`routeListener=${second}&routeListener=${first}`).status,400);
@@ -99,14 +99,22 @@ test('a helper restart with the same generation needs a new challenge for its ne
   assert.deepEqual(owner.tags(),['CWR2','CWPC','CWR0']);
   assert.equal(relay.status().physicalRoute,'unknown');
   assert.equal(relay.status().browserReady,false);
+  assert.equal(probes.length,2);
+  now(2299);
+  pcm(1,4555);
+  assert.equal(probes.length,2);
+  now(2300);
+  renew();
+  status('device',1,4555);
+  pcm(1,4555);
   assert.equal(probes[2].sender,4555);
-  now(510);
+  now(2420);
   ack(probes[2]);
   pcm(1,4555);
   flush();
   assert.deepEqual(owner.tags(),['CWR2','CWPC','CWR0','CWR2','CWPC']);
   assert.notEqual(owner.chunks[0].readUInt16LE(6),owner.chunks[3].readUInt16LE(6));
-  now(550);
+  now(2450);
   renew();
   status('device',1,4555);
   pcm(1,4555);
@@ -115,7 +123,7 @@ test('a helper restart with the same generation needs a new challenge for its ne
   assert.equal(owner.tags().at(-1),'CWR0');
 });
 
-test('an automatic second browser cannot steal playback and a manual claim waits for the old permit',()=>{
+test('an automatic second browser cannot steal playback and a manual claim waits for the old route',()=>{
   const {connect,ack,pcm,probes,now,flush,renew,status,relay}=fixture();
   const owner=connect();
   pcm();
@@ -129,20 +137,21 @@ test('an automatic second browser cannot steal playback and a manual claim waits
   const replacement=connect(`routeListener=${second}&claim=1`);
   assert.equal(owner.closed,true);
   ack(probes[1]);
-  now(949);
+  now(2299);
   pcm();
   assert.equal(probes.length,2);
   assert.deepEqual(replacement.tags(),[]);
-  now(950);
+  now(2300);
   renew();
   status('device');
+  pcm();
   assert.equal(probes.length,3);
   ack(probes[2]);
   pcm();
   flush();
   assert.deepEqual(replacement.tags(),['CWR2','CWPC']);
   replacement.destroy();
-  now(1900);
+  now(4100);
   renew();
   status('device');
   assert.equal(relay.status().browserOutput,false);
@@ -159,13 +168,72 @@ test('an expired challenge or a newer different-helper status cannot open the ol
   now(400);
   renew();
   status('device',2,4555);
-  ack(probes[1]);
+  ack(probes[0]);
   pcm();
   flush();
   assert.deepEqual(owner.tags(),[]);
   pcm(2,4555);
-  ack(probes[2]);
+  assert.equal(probes.length,1);
+  now(1950);
+  pcm(2,4555);
+  assert.equal(probes.length,1);
+  renew();
+  status('device',2,4555);
+  pcm(2,4555);
+  ack(probes[1]);
   pcm(2,4555);
   flush();
   assert.deepEqual(owner.tags(),['CWR2','CWPC']);
 });
+
+for(const firstAck of [false,true]){
+  test(`${firstAck?'renewal':'initial'} acknowledgement loss lets the native lease expire without a mute loop`,()=>{
+    const {connect,ack,pcm,probes,now,flush,renew,status,relay}=fixture();
+    const owner=connect(`routeListener=${first}&claim=1`);
+    pcm();
+    if(firstAck){
+      now(120);
+      ack(probes[0]);
+      pcm();
+      flush();
+      assert.deepEqual(owner.tags(),['CWR2','CWPC']);
+    }
+    let afterBrowserLease;
+    for(let time=140;time<=6000;time+=20){
+      now(time);
+      pcm();
+      if(time%100===0){
+        renew();
+        const lastMute=probes.at(-1).sentAt-origin;
+        status(time<lastMute+1600?'browser':'device');
+      }
+      flush();
+      if(time===900)afterBrowserLease=owner.chunks.length;
+    }
+    assert.equal(probes.length,firstAck?2:1);
+    assert.ok(probes.at(-1).sentAt-origin+1600<6000);
+    assert.equal(owner.chunks.length,afterBrowserLease);
+    assert.equal(relay.status().deviceMuted,false);
+    assert.equal(relay.status().browserReady,false);
+    const received=owner.chunks.length;
+    owner.destroy();
+    const automatic=connect(`routeListener=${first}&claim=0`);
+    now(6200);
+    renew();
+    status('device');
+    pcm();
+    flush();
+    assert.equal(probes.length,firstAck?2:1);
+    assert.equal(owner.chunks.length,received);
+    assert.deepEqual(automatic.tags(),[]);
+    // The listener retains ownership without renewing native mute. A new
+    // deliberate claim can recover after the fresh device readback.
+    const manual=connect(`routeListener=${first}&claim=1`);
+    pcm();
+    assert.equal(probes.length,firstAck?3:2);
+    ack(probes.at(-1));
+    pcm();
+    flush();
+    assert.deepEqual(manual.tags(),['CWR2','CWPC']);
+  });
+}

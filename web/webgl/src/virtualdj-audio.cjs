@@ -8,6 +8,7 @@ const PROBE_MS=350;
 // The helper holds the native mute for 1600 ms from receipt. A shorter
 // browser lease starting at probe dispatch leaves room for output buffering.
 const PERMIT_MS=850;
+const NATIVE_LEASE_MS=1600;
 const AUDIO_TAIL_MS=100;
 const PACKET_MAX_AGE_MS=350;
 const ROUTE_STATUS_MAX_AGE_MS=900;
@@ -47,19 +48,28 @@ function createVirtualDJAudio(port,{input,clock=()=>performance.now(),wallClock=
   let physicalRoute=null;
   let statusProbe=null;
   let probeNumber=0;
+  let awaitingMute=null;
+  let retryFence=null;
 
   function write(response,bytes) {
     if(response.writableNeedDrain||response.writableLength>=32_768)response.destroy();
     else response.write(bytes);
   }
 
+  function abandonMute() {
+    if(!awaitingMute)return;
+    const {capture,number,replyBy}=awaitingMute;
+    retryFence={capture,number,replyBy};
+    awaitingMute=null;
+  }
+
   function revoke(now,through=Infinity) {
     packets=[];
+    if(awaitingMute&&awaitingMute.number<=through)abandonMute();
     if(!owner)return;
     const notify=owner.permitEnd>now;
-    for(const [token,probe] of owner.pending)if(probe.number<=through)owner.pending.delete(token);
     owner.permitEnd=-Infinity;
-    if(!owner.pending.size)owner.nextProbe=now;
+    if(!awaitingMute)owner.nextProbe=now;
     if(notify)write(owner.response,REVOKE);
   }
 
@@ -91,13 +101,13 @@ function createVirtualDJAudio(port,{input,clock=()=>performance.now(),wallClock=
     const source=packetSource(generation,port);
     if(action!=='muted'||fields.length!==2||!source)return;
     const current=owner;
-    const probe=current?.pending.get(token);
-    if(!probe)return;
-    current.pending.delete(token);
-    if(capture!==probe.capture||!sameSource(source,capture)||now>=probe.replyBy
-      ||probe.expires<=current.permitEnd||now-lastPacket>=PACKET_MAX_AGE_MS)return;
+    const probe=awaitingMute;
+    if(!current||probe?.owner!==current||token!==probe.token||capture!==probe.capture
+      ||!sameSource(source,capture)||now>=probe.replyBy||probe.expires<=current.permitEnd
+      ||now-lastPacket>=PACKET_MAX_AGE_MS)return;
     if(physicalRoute?.number>probe.number&&(physicalRoute.mode==='device'
       ||!sameSource(physicalRoute.source,capture)))return;
+    awaitingMute=null;
     if(now>=current.permitEnd)packets=[];
     current.permitEnd=probe.expires;
     current.permitNumber=probe.number;
@@ -112,13 +122,23 @@ function createVirtualDJAudio(port,{input,clock=()=>performance.now(),wallClock=
   }
 
   function probe(now) {
-    if(!owner||now<owner.nextProbe||now<owner.handoffAt||now-lastPacket>=PACKET_MAX_AGE_MS
-      ||captureWasReplaced())return;
-    if(owner.pending.size)owner.pending.clear();
+    if(awaitingMute&&now>=awaitingMute.replyBy)abandonMute();
+    if(!owner||awaitingMute||now<owner.nextProbe||now<owner.handoffAt
+      ||now-lastPacket>=PACKET_MAX_AGE_MS||captureWasReplaced())return;
+    if(retryFence){
+      // The helper may have muted even though its acknowledgement was lost.
+      // Wait for that possible lease to end and a new device readback. A
+      // same-capture retry needs an explicit claim after the failed attempt.
+      if(now<retryFence.replyBy+NATIVE_LEASE_MS||physicalRoute?.mode!=='device'
+        ||physicalRoute.expires<=now||physicalRoute.number<=retryFence.number
+        ||!sameSource(physicalRoute.source,capture)
+        ||(sameSource(retryFence.capture,capture)&&owner.claimNumber<=retryFence.number))return;
+      retryFence=null;
+    }
     const token=randomBytes(16).toString('hex');
     const sentAt=wallClock();
-    owner.pending.set(token,{capture,expires:now+PERMIT_MS,replyBy:now+PROBE_MS,
-      wallExpires:sentAt+PERMIT_MS,number:++probeNumber});
+    awaitingMute={owner,token,capture,expires:now+PERMIT_MS,replyBy:now+PROBE_MS,
+      wallExpires:sentAt+PERMIT_MS,number:++probeNumber};
     owner.nextProbe=now+PROBE_MS;
     input.send(`DAWT2 mute ${token} ${sentAt} ${capture.generation} ${capture.port}`,ROUTE_PORT,'127.0.0.1',()=>{});
   }
@@ -178,8 +198,9 @@ function createVirtualDJAudio(port,{input,clock=()=>performance.now(),wallClock=
       if(request.status)return response.writeHead(request.status,headers).end();
       if(owner&&owner.id!==request.listener&&!request.claim)return response.writeHead(409,headers).end();
       const previous=owner;
-      owner={id:request.listener,response,pending:new Map(),nextProbe:-Infinity,permitEnd:-Infinity,
-        permitNumber:-Infinity,handoffAt:previousPermitEnd+AUDIO_TAIL_MS};
+      abandonMute();
+      owner={id:request.listener,response,nextProbe:-Infinity,permitEnd:-Infinity,permitNumber:-Infinity,
+        claimNumber:request.claim?++probeNumber:-Infinity,handoffAt:previousPermitEnd+AUDIO_TAIL_MS};
       packets=[];
       previous?.response.destroy();
       response.writeHead(200,{...headers,'content-type':'application/octet-stream',
@@ -187,6 +208,7 @@ function createVirtualDJAudio(port,{input,clock=()=>performance.now(),wallClock=
       response.flushHeaders();
       response.on('close',()=>{
         if(owner?.response===response){
+          abandonMute();
           owner=null;
           packets=[];
           // The helper returns to device output when its own lease expires.
