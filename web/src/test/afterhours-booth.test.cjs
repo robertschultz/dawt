@@ -332,3 +332,40 @@ test('guard summaries distinguish one spare deck, an unknown guard, and an ordin
   assert.equal(holdActivity.title, '');
   assert.deepEqual(requests(), []);
 });
+
+test('Activity follows a Curator lookup and explains an automatic mix hold', async () => {
+  const {resolveActivity} = await import('../dj-activity.js');
+  const activity = async (playing, recordingPlaying=playing) => resolveActivity({isNative: true,
+    state: (await adapter.getState()).state, agent: {evaluating: true, message: 'Old agent activity'},
+    frame: {playing, recordingPlaying}});
+
+  Object.assign(session, {active: true, phase: 'playing', copilot: {mode: 'leading'},
+    catalogSearch: {status: 'error', message: 'Old catalog error'},
+    rollingQueue: {status: 'searching', reason: 'curator-pending'}});
+  assert.deepEqual(await activity(true), {title: 'Finding another track', detail: 'Waiting for Curator’s results.', busy: true});
+  for (const copilot of [{mode: 'leading', held: true}, {mode: 'mix'},
+    {mode: 'leading', command: {status: 'pending'}}]) {
+    session.copilot = copilot;
+    assert.deepEqual((await adapter.getState()).state.rolling, {status: 'searching'});
+    assert.notEqual((await activity(true)).title, 'Finding another track');
+  }
+  session.copilot = {mode: 'leading'};
+
+  session.catalogSearch = {status: 'searching', term: 'Related artist'};
+  assert.equal((await activity(true)).title, 'Searching the crate');
+  session.catalogSearch = {status: 'complete'};
+  session.backgroundAnalysis = {status: 'analyzing', message: 'Verifying the cue.'};
+  assert.equal((await activity(true)).title, 'Preparing the next track');
+
+  Object.assign(session, {active: false, phase: 'takeover',
+    rollingQueue: {status: 'held', reason: 'verified-exit', internal: 'private scope'}});
+  const {state} = await adapter.getState();
+  assert.deepEqual(state.rolling, {status: 'held', reason: 'verified-exit'});
+  assert.deepEqual(await activity(false, true), {title: 'Automatic mixing paused',
+    detail: 'No verified transition was available. The current track is still playing.', busy: false});
+  assert.deepEqual(await activity(false), {title: 'Automatic mixing paused',
+    detail: 'No verified transition was available.', busy: false});
+  session.phase = 'stopped';
+  assert.equal((await adapter.getState()).state.rolling, false);
+  assert.deepEqual(requests(), []);
+});
