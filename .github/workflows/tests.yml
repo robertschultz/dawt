@@ -1,4 +1,4 @@
-name: Booth tests and Pixel Streaming build
+name: WebGL and Unreal booth checks
 
 on:
   push:
@@ -10,11 +10,20 @@ permissions:
 
 jobs:
   booth:
+    name: ${{ matrix.booth }} booth
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - booth: WebGL
+            directory: web/webgl
+          - booth: Unreal
+            directory: web/src
     defaults:
       run:
-        working-directory: web/src
+        working-directory: ${{ matrix.directory }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,8 +32,9 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: web/src/package-lock.json
+          cache-dependency-path: ${{ matrix.directory }}/package-lock.json
       - run: npm ci
-      - run: python3 -m unittest discover -s ../../tests
+      - if: matrix.booth == 'WebGL'
+        run: python3 -m unittest discover -s ../../tests
       - run: npm test
       - run: npm run build
