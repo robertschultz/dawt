@@ -18,7 +18,7 @@ Run [Hyphy Engine](https://github.com/robertschultz/hyphy-engine) separately wit
 
 Stop playback and close Talk before choosing **New set**. This clears the stopped queue and keeps the crate. Use **Search** when you’re ready to find records for the new set.
 
-Music can play through the DJ application's own output. For browser audio, either set `HYPHY_STAGE_AUDIO_UPSTREAM` to your existing loopback relay origin or set `HYPHY_STAGE_WEBGL_AUDIO_UDP_PORT=8176` for a local capture helper sending to that port. Use one audio relay per capture. Choose **Hear music** to listen in the browser. **Talk to Dot** uses the Engine's voice settings.
+Music plays through VirtualDJ’s own output by default. For browser audio, build `scripts/virtualdj-audio/build.sh` and open the generated **Hyphy Stage VirtualDJ Audio** app. Start the booth with `HYPHY_STAGE_WEBGL_AUDIO_UDP_PORT=8176`, or set `HYPHY_STAGE_AUDIO_UPSTREAM` to a single loopback relay that supports the same audio route protocol. Choose **Hear music** to move playback to this tab. VirtualDJ keeps its own output when the capture helper cannot confirm the browser route, and resumes it when the browser releases the route. **Talk to Dot** uses the Engine’s voice settings.
 
 Set `HYPHY_STAGE_WEBGL_PORT` for a separate local booth port. The server listens on loopback.
 

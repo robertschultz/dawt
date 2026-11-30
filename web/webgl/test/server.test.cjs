@@ -229,20 +229,28 @@ test('audio relay accepts an exact loopback origin only',()=>{
   }
 });
 
-test('local audio relay carries listener ownership without binding UDP',async t=>{
+test('local audio relay passes exclusive ownership and rejects bare or legacy streams',async t=>{
   const seen=[];
+  const listener='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
   const upstream=await listen(t,createServer((request,response)=>{
     seen.push([request.url,request.headers['sec-fetch-site']]);
-    const owned=new URL(request.url,'http://127.0.0.1').searchParams.get('claim')==='1';
-    response.writeHead(owned?200:409).end(owned?'fixture PCM':'another listener');
+    const query=new URL(request.url,'http://127.0.0.1').searchParams;
+    const owned=query.get('claim')==='1';
+    const protocol=query.get('routeListener')===listener?{'x-dawt-audio-protocol':'2'}:{};
+    response.writeHead(owned?200:409,protocol).end(owned?'fixture PCM':'another listener');
   }));
   const origin=await listen(t,createWebGLServer({engine:{},relay:loopbackRelay(upstream)}));
-  const url=origin+'/dj-audio?listener=fixture&claim=';
+  const url=origin+'/dj-audio';
   const headers={'sec-fetch-site':'same-origin'};
-  assert.equal((await fetch(url+'0',{headers})).status,409);
-  const claimed=await fetch(url+'1',{headers});
+  assert.equal((await fetch(url,{headers})).status,426);
+  assert.equal((await fetch(url+'?listener='+listener,{headers})).status,426);
+  assert.equal((await fetch(url+'?routeListener='+listener+'&claim=0',{headers})).status,409);
+  assert.equal((await fetch(url+'?routeListener=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb&claim=1',{headers})).status,426);
+  const claimed=await fetch(url+'?routeListener='+listener+'&claim=1',{headers});
   assert.equal(claimed.headers.get('content-type'),'application/octet-stream');
+  assert.equal(claimed.headers.get('x-dawt-audio-protocol'),'2');
   assert.equal(await claimed.text(),'fixture PCM');
-  assert.deepEqual(seen,[['/dj-audio?listener=fixture&claim=0','same-origin'],
-                         ['/dj-audio?listener=fixture&claim=1','same-origin']]);
+  assert.deepEqual(seen,[['/dj-audio?routeListener='+listener+'&claim=0','same-origin'],
+    ['/dj-audio?routeListener=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb&claim=1','same-origin'],
+    ['/dj-audio?routeListener='+listener+'&claim=1','same-origin']]);
 });

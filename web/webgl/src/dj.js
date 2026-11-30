@@ -103,15 +103,10 @@ let nextPollAt = 0;
 
 
 const world=createWebGLStage(by('world'),status);
-function applyStreamMute(){
-  nativeOutput.audio.muted=!hearStream||!usingNativeOutput||nativeOutput.elsewhere();
-}
-function streamAudio(audible) {
+function streamAudio(audible,{claim=false}={}) {
   hearStream=audible;
-  applyStreamMute();
-  if(audible)nativeOutput.start().then(available=>{
+  if(audible)nativeOutput.start({claim}).then(available=>{
     usingNativeOutput=available;
-    applyStreamMute();
     syncStreamAudioControls();
   });
   else nativeOutput.stop();
@@ -122,7 +117,9 @@ function syncStreamAudioControls() {
   const icon=by('stream-sound');
   icon.setAttribute('aria-pressed',String(hearStream));
   icon.setAttribute('aria-label',label);
-  const diagnostic=hearStream&&usingNativeOutput ?
+  const diagnostic=hearStream&&usingNativeOutput&&!nativeOutput.elsewhere() ?
+    nativeOutput.relayOutdated()?'Update the local browser audio relay':
+    !nativeOutput.ready()?'Waiting for exclusive browser audio':
     nativeOutput.signal()?'VirtualDJ master connected':nativeOutput.capture()?'VirtualDJ master is silent':'Waiting for the VirtualDJ master' : '';
   icon.title=diagnostic ? `${label} · ${diagnostic}` : label;
   by('native-listen').setAttribute('aria-pressed',String(hearStream));
@@ -131,7 +128,7 @@ function syncStreamAudioControls() {
 function toggleStreamAudio(){
   soundPreference=nativeOutput.elsewhere()||!hearStream;
   try{localStorage.setItem('dot.hearStream',String(soundPreference));}catch{}
-  streamAudio(soundPreference);
+  streamAudio(soundPreference,{claim:soundPreference});
 }
 function getNativeLevel() {
   return hearStream&&usingNativeOutput&&nativeOutput.ready()&&nativeOutput.capture() ? nativeOutput.level() : 0;
