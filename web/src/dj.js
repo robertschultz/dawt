@@ -479,7 +479,7 @@ function tick() {
     const detail=title==='Mixing tracks'&&from&&to?`${from} → ${to}`:activity.detail||(title==='Playing'?frame.trackTitle:'');
     const counts=searchCounts(nativeState?.search);
     const searching=title==='Searching the crate'||title==='Crate search queued';
-    const scan=counts?(searching?counts:`Crate search · ${counts}`):liveScan(nativeState?.dig);
+    const scan=nativeState?.playbackBlock?'':counts?(searching?counts:`Crate search · ${counts}`):liveScan(nativeState?.dig);
     const text=[detail,scan].filter(Boolean).join('\n');
     const key=JSON.stringify([title,text]);
     if(key!==activityKey){
