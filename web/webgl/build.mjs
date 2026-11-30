@@ -1,10 +1,11 @@
 import { build } from 'esbuild';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 
 const root = new URL('./',import.meta.url);
 const source = name => new URL(name,root);
 const result = await build({
-  absWorkingDir:root.pathname,
+  absWorkingDir:fileURLToPath(root),
   entryPoints:['src/dj.js'],
   bundle:true,
   minify:true,
