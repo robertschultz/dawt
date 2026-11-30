@@ -5,6 +5,7 @@ const {join} = require('node:path');
 const {pipeline} = require('node:stream/promises');
 const models = require('./public-models.json');
 const {createVirtualDJAudio,listenerRequest,AUDIO_PROTOCOL_HEADER,AUDIO_PROTOCOL_VERSION} = require('./src/virtualdj-audio.cjs');
+const {openMasterMeterFile} = require('./src/master-meter.cjs');
 
 const headers = {
   'x-content-type-options': 'nosniff',
@@ -158,8 +159,14 @@ if(require.main===module){
   const relay=loopbackRelay(process.env.HYPHY_STAGE_AUDIO_UPSTREAM);
   const udp=process.env.HYPHY_STAGE_WEBGL_AUDIO_UDP_PORT;
   if(udp&&relay)throw Error('Choose one local audio source.');
-  const audio=udp?createVirtualDJAudio(Number(udp)):null;
+  const meterPath=process.env.HYPHY_STAGE_MASTER_METER_FILE;
+  if(meterPath&&!udp)throw Error('Set the master meter on the Stage instance that receives VirtualDJ audio over UDP.');
+  const meter=meterPath?openMasterMeterFile(meterPath):null;
+  let audio;
+  try{audio=udp?createVirtualDJAudio(Number(udp),{onMasterWindow:meter?.write}):null;}
+  catch(error){meter?.close();throw error;}
   const server=createWebGLServer({audio,relay});
+  server.once('close',()=>meter?.close());
   server.listen(port,'127.0.0.1',()=>console.log(`Hyphy Stage WebGL: http://127.0.0.1:${server.address().port}/dj`));
 }
 

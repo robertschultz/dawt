@@ -1,5 +1,6 @@
 const {randomBytes}=require('node:crypto');
 const {createSocket}=require('node:dgram');
+const {createMasterMeter}=require('./master-meter.cjs');
 
 const AUDIO_PROTOCOL_HEADER='x-dawt-audio-protocol';
 const AUDIO_PROTOCOL_VERSION='2';
@@ -35,9 +36,10 @@ function packetSource(generation,port) {
 const sameSource=(left,right)=>left?.generation===right?.generation&&left?.port===right?.port;
 
 function createVirtualDJAudio(port,{input,clock=()=>performance.now(),wallClock=Date.now,
-  repeat=setInterval,cancel=clearInterval}={}) {
+  repeat=setInterval,cancel=clearInterval,onMasterWindow}={}) {
   if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Invalid VirtualDJ audio input port');
   input??=createSocket('udp4');
+  const meter=onMasterWindow?createMasterMeter(onMasterWindow):null;
   let owner=null;
   let packets=[];
   let capture=null;
@@ -78,9 +80,9 @@ function createVirtualDJAudio(port,{input,clock=()=>performance.now(),wallClock=
       &&!sameSource(capture,physicalRoute.source);
   }
 
-  function witness(mode,source,probe,now) {
+  function witness(mode,source,probe,now,readOnly=false) {
     if(physicalRoute&&probe.number<physicalRoute.number)return;
-    physicalRoute={mode,source,number:probe.number,expires:now+ROUTE_STATUS_MAX_AGE_MS};
+    physicalRoute={mode,source,number:probe.number,readAt:now,readOnly,expires:now+ROUTE_STATUS_MAX_AGE_MS};
     if(owner?.permitEnd>now&&probe.number>owner.permitNumber&&(mode==='device'||!sameSource(source,capture)))
       revoke(now,probe.number);
   }
@@ -93,7 +95,7 @@ function createVirtualDJAudio(port,{input,clock=()=>performance.now(),wallClock=
       const source=packetSource(generation,port);
       if(fields.length!==3||!source||!['device','browser'].includes(mode)
         ||token!==statusProbe?.token||now>=statusProbe.expires)return;
-      witness(mode,source,statusProbe,now);
+      witness(mode,source,statusProbe,now,true);
       statusProbe=null;
       return;
     }
@@ -143,6 +145,14 @@ function createVirtualDJAudio(port,{input,clock=()=>performance.now(),wallClock=
     input.send(`DAWT2 mute ${token} ${sentAt} ${capture.generation} ${capture.port}`,ROUTE_PORT,'127.0.0.1',()=>{});
   }
 
+  function meterRoute(now) {
+    if(!physicalRoute?.readOnly||physicalRoute.expires<=now||physicalRoute.number<=capture.observedAfter
+      ||!sameSource(capture,physicalRoute.source))return null;
+    const muteUnresolved=retryFence&&(now<retryFence.replyBy+NATIVE_LEASE_MS||physicalRoute.number<=retryFence.number);
+    if(physicalRoute.mode==='device'&&(owner||awaitingMute||muteUnresolved))return null;
+    return physicalRoute;
+  }
+
   input.on('error',error=>console.error('DOT_AUDIO_RELAY',error.message));
   input.on('message',(packet,peer)=>{
     if(peer.address!=='127.0.0.1')return;
@@ -167,6 +177,8 @@ function createVirtualDJAudio(port,{input,clock=()=>performance.now(),wallClock=
         if(Math.abs(packet.readInt16LE(offset))>128){lastSignal=now;break;}
       }
     }
+    if(meter)meter(packet,{rate,frames,capture,revision:captureRevision,wall:wallClock(),mono:now,
+      route:meterRoute(now),routeNumber:physicalRoute?.number??-Infinity});
     if(owner&&now<owner.permitEnd&&packets.length<32)packets.push(packet);
     probe(now);
   });
