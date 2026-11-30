@@ -1,0 +1,28 @@
+# WebGL booth
+
+The WebGL booth runs on your computer and renders in the browser. Use Node.js 24 and Blender 4.5 or newer.
+
+```sh
+blender -b --factory-startup --python-exit-code 1 --python scripts/export-webgl-assets.py
+npm --prefix web/webgl ci
+npm --prefix web/webgl run build
+npm --prefix web/webgl start
+```
+
+Open [Hyphy Stage](http://127.0.0.1:8181/dj). **Booth controls** has the scene, table, crate, and headphone options. Scenes and the cinematic camera work with the Engine disconnected.
+
+## Connect music and Talk
+
+Run [Hyphy Engine](https://github.com/robertschultz/hyphy-engine) separately with your local music setup. Hyphy Stage connects to it on port 8765. Set `HYPHY_STAGE_ENGINE_PORT` before starting the booth if your Engine uses another port.
+
+Stop playback and close Talk before choosing **New set**. This clears the stopped queue and keeps the crate. Use **Search** when you’re ready to find records for the new set.
+
+Music can play through the DJ application's own output. For browser audio, either set `HYPHY_STAGE_AUDIO_UPSTREAM` to your existing loopback relay origin or set `HYPHY_STAGE_WEBGL_AUDIO_UDP_PORT=8176` for a local capture helper sending to that port. Use one audio relay per capture. Choose **Hear music** to listen in the browser. **Talk to Dot** uses the Engine's voice settings.
+
+Set `HYPHY_STAGE_WEBGL_PORT` for a separate local booth port. The server listens on loopback.
+
+## Verification
+
+Run `npm --prefix web/webgl test` for the isolated renderer and booth fixtures. Review the [Unreal booth setup](unreal-booth.md) for the separate Pixel Streaming entry point.
+
+The exporter reads [the public model manifest](../web/webgl/public-models.json) and builds ignored files in `web/webgl/models/`. Build the models locally from the tracked sources.

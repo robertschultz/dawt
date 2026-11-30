@@ -1,0 +1,495 @@
+import { crateRecords, crateSelectionTarget } from './crate-records.mjs';
+import { createWebGLStage } from './webgl-stage.js';
+import { resolveActivity, searchCounts } from '../../src/dj-activity.js';
+import { bindDotVoice } from './dj-voice.js';
+import { createNowRecord } from '../../src/now-record.js';
+import { createVirtualDJOutput } from './virtualdj-audio.js';
+import { createTalkMix } from '../../src/talk-mix.js';
+import { upNext } from './up-next.mjs';
+import { PROGRAM_MAX_AGE_MS, programSample } from './program-clock.mjs';
+const clamp = (value,min,max) => Math.max(min,Math.min(value,max));
+function clockText(seconds) {
+  const whole=Math.floor(seconds);
+  return `${Math.floor(whole/60)}:${String(whole%60).padStart(2,'0')}`;
+}
+
+function setText(element,text) {
+  if(element.textContent!==text)element.textContent=text;
+}
+
+const by = id => document.getElementById(id);
+const talkVoice=bindDotVoice({
+  button:by('talk-to-dot'),notice:by('voice-notice'),label:by('voice-status'),hear:by('voice-hear'),
+  onEngage:()=>{if(soundPreference!==false)streamAudio(true);},
+  onPlayRequest:()=>{if(soundPreference!==false)streamAudio(true);}
+});
+const recordStage=by('record-stage');
+const recordDisplay=createNowRecord(recordStage);
+new ResizeObserver(([entry])=>{
+  if(entry.contentRect.height>0)
+    recordStage.style.setProperty('--record-size',`${entry.contentRect.height}px`);
+}).observe(by('now-copy'));
+const nativeOutput=createVirtualDJOutput();
+let usingNativeOutput=false;
+const talkMix=createTalkMix(()=>[nativeOutput.audio],talkVoice.audio);
+const stage = by('stage');
+const studio = by('studio');
+const boothPanel = by('booth-panel');
+const activityPanel = by('dj-activity');
+const activityStatus = by('activity-status');
+const activityDetail = by('activity-detail');
+const expand = by('expand');
+const transport = by('transport');
+const mix = by('mix');
+const freshSet=by('fresh-set');
+const pacing=by('set-pacing');
+const message = by('message');
+const status = by('stream-state');
+let liveLibrary = [];
+let nativeState = null;
+let nativeError = '';
+let nativeErrorAt = -Infinity;
+let nativeKey = '';
+let soundPreference=null;
+try{
+  const saved=localStorage.getItem('dot.hearStream');
+  if(saved!==null)soundPreference=saved==='true';
+}catch{}
+let hearStream=soundPreference===true;
+let cinematic = false;
+let operation = null;
+let activityKey = '';
+let agentActivity = null;
+let agentActivityAt = -Infinity;
+let activityPolling;
+let trackKey = '';
+const crateVisibility = by('show-crates');
+const tableVisibility = by('show-table');
+const venue = by('venue');
+const venueNames = new Map(Array.from(venue.options,option=>[Number(option.value),option.textContent]));
+const headphones = by('headphones');
+const lineup = ['lineup-dot'].map(by);
+const lineupMask = () => lineup.reduce((mask,button,index)=>mask|(button.checked?1<<index:0),0);
+try {
+  const saved = localStorage.getItem('dot.lineup');
+  if (/^(?:[0-9]|1[0-5])$/.test(saved ?? '')) {
+    const mask = Number(saved) & 1;
+    const visible = mask || (Number(saved) ? 1 : 0);
+    lineup.forEach((button,index)=>{ button.checked=Boolean(visible & (1<<index)); });
+    if (visible !== Number(saved)) localStorage.setItem('dot.lineup',String(visible));
+  }
+} catch {}
+for (const button of lineup) button.addEventListener('change',()=>{
+  try { localStorage.setItem('dot.lineup',String(lineupMask())); } catch {}
+});
+try { crateVisibility.checked=localStorage.getItem('dot.showCrates')!=='false'; } catch {}
+try { tableVisibility.checked=localStorage.getItem('dot.showTable')!=='false'; } catch {}
+try { headphones.checked=localStorage.getItem('dot.headphones')!=='false'; } catch {}
+try {
+  const saved=localStorage.getItem('dot.venue');
+  if([...venue.options].some(option=>option.value===saved))venue.value=saved;
+} catch {}
+let queueRenderKey = '';
+let busy = false;
+let mutationRevision = 0;
+let gestureId = 0;
+let gesture = '';
+let gestureAt = -Infinity;
+let follow = null;
+let followKey = '';
+let liveBusy = false;
+let nextPollAt = 0;
+
+
+const world=createWebGLStage(by('world'),status);
+function applyStreamMute(){
+  nativeOutput.audio.muted=!hearStream||!usingNativeOutput||nativeOutput.elsewhere();
+}
+function streamAudio(audible) {
+  hearStream=audible;
+  applyStreamMute();
+  if(audible)nativeOutput.start().then(available=>{
+    usingNativeOutput=available;
+    applyStreamMute();
+    syncStreamAudioControls();
+  });
+  else nativeOutput.stop();
+  syncStreamAudioControls();
+}
+function syncStreamAudioControls() {
+  const label=nativeOutput.elsewhere()?'Hear music here':hearStream?'Mute music':'Hear music';
+  const icon=by('stream-sound');
+  icon.setAttribute('aria-pressed',String(hearStream));
+  icon.setAttribute('aria-label',label);
+  const diagnostic=hearStream&&usingNativeOutput ?
+    nativeOutput.signal()?'VirtualDJ master connected':nativeOutput.capture()?'VirtualDJ master is silent':'Waiting for the VirtualDJ master' : '';
+  icon.title=diagnostic ? `${label} · ${diagnostic}` : label;
+  by('native-listen').setAttribute('aria-pressed',String(hearStream));
+  by('native-listen').textContent=label;
+}
+function toggleStreamAudio(){
+  soundPreference=nativeOutput.elsewhere()||!hearStream;
+  try{localStorage.setItem('dot.hearStream',String(soundPreference));}catch{}
+  streamAudio(soundPreference);
+}
+function getNativeLevel() {
+  return hearStream&&usingNativeOutput&&nativeOutput.ready()&&nativeOutput.capture() ? nativeOutput.level() : 0;
+}
+function setCinematic(enabled) {
+  cinematic=enabled;
+  document.body.classList.toggle('cinema-view',enabled);
+  by('cinematic').setAttribute('aria-pressed',String(enabled));
+  by('cinematic').title=enabled?'Return to the wide camera':'Follow Dot with cinematic cameras';
+  world.cinematic(enabled);
+}
+crateVisibility.addEventListener('change',()=>{
+  try { localStorage.setItem('dot.showCrates',String(crateVisibility.checked)); } catch {}
+});
+tableVisibility.addEventListener('change',()=>{
+  try { localStorage.setItem('dot.showTable',String(tableVisibility.checked)); } catch {}
+});
+venue.addEventListener('change',()=>{
+  try { localStorage.setItem('dot.venue',venue.value); } catch {}
+});
+by('cinematic').addEventListener('click',()=>setCinematic(!cinematic));
+by('booth-controls').addEventListener('click',()=>boothPanel.showModal());
+by('close-booth').addEventListener('click',()=>boothPanel.close());
+boothPanel.addEventListener('click',event=>{if(event.target===boothPanel)boothPanel.close();});
+addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&!boothPanel.open&&!activityPanel.matches(':popover-open')&&!document.fullscreenElement&&cinematic)setCinematic(false);
+});
+function upcomingRecords() {
+  const order=nativeState?.order || [];
+  return nativeState?.active ? order.slice(Math.max(0,(nativeState.index??-1)+1)) : order;
+}
+function renderQueue(){
+  const upcoming=upcomingRecords();
+  const total=nativeState?.queueTotal??upcoming.length;
+  const editable=!nativeState?.active&&!follow?.program?.playing&&!busy&&upcoming.length>1&&total===upcoming.length;
+  const key=JSON.stringify([editable,total,upcoming.map(track=>[track.id,track.title])]);
+  if(key===queueRenderKey)return;
+  queueRenderKey=key;
+  by('queue-count').textContent=upcoming.length ? (!nativeState?.active&&total>upcoming.length ? `${upcoming.length} of ${total} tracks` : `${upcoming.length} track${upcoming.length===1?'':'s'}`) : '';
+  by('queue-empty').hidden=upcoming.length>0;
+  const list=by('queue-list');
+  list.replaceChildren();
+  for(const [index,track] of upcoming.entries()){
+    const row=document.createElement('li');
+    const position=document.createElement('span');position.className='position';position.textContent=index+1;
+    const name=document.createElement('span');name.className='queued-title';name.textContent=track.title;name.title=track.title;
+    row.append(position,name);
+    if(editable){
+      const controls=document.createElement('span');controls.className='queue-controls';
+      for(const [label,offset] of [['Earlier',-1],['Later',1]]){
+        const button=document.createElement('button');button.type='button';button.textContent=label;
+        button.setAttribute('aria-label',`${label}: ${track.title}`);
+        button.disabled=index+offset<0||index+offset>=upcoming.length;
+        button.addEventListener('click',()=>{
+          const ids=upcoming.map(record=>record.id);
+          [ids[index],ids[index+offset]]=[ids[index+offset],ids[index]];
+          void nativeAction({action:'reorder',ids});
+        });
+        controls.appendChild(button);
+      }
+      row.appendChild(controls);
+    }
+    list.appendChild(row);
+  }
+}
+by('native-listen').addEventListener('click',toggleStreamAudio);
+by('stream-sound').addEventListener('click',toggleStreamAudio);
+syncStreamAudioControls();
+by('native-search').addEventListener('submit',event=>{
+  event.preventDefault();
+  void nativeAction({action:'search',query:by('catalog-query').value});
+});
+freshSet.addEventListener('click',()=>{
+  if(!nativeState)return;
+  const {id:sessionId,startedAt=null,planId,queueTotal}=nativeState;
+  void nativeAction({action:'new-set',expected:{sessionId,startedAt,planId,queueTotal}});
+});
+async function nativeAction(payload, reaction) {
+  if (busy) return;
+  mutationRevision++;
+  busy=true; nativeError='';
+  operation={name:payload.action,detail:payload.query||''};
+  updateButtons();
+  try {
+    const response=await fetch('/dj-native',{method:'POST',headers:{
+      'Content-Type':'application/json','X-Dot-Afterhours':'1'
+    },body:JSON.stringify(payload)});
+    const state=await response.json();
+    if(!response.ok) throw Error(state.error||'Hyphy Engine declined the action');
+    if(reaction)mark(reaction);
+    nativeState=state;
+    if(payload.action==='new-set'){
+      by('catalog-query').value='';
+      liveLibrary=nativeState.candidates;
+      follow=null;
+      followKey=nativeKey='';
+    }
+    notice(state.message || 'Hyphy Engine accepted the action');
+    renderLibrary();
+  } catch(error){
+    nativeError=error.message;
+    nativeErrorAt=performance.now();
+    notice(nativeError);
+  } finally {
+    busy=false; operation=null; updateButtons();
+    void pollNative();
+  }
+}
+headphones.addEventListener('change',() => {
+  try { localStorage.setItem('dot.headphones',String(headphones.checked)); } catch {}
+});
+expand.hidden=!document.fullscreenEnabled;
+expand.addEventListener('click',() => {
+  if (document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+  else studio.requestFullscreen().catch(()=>{});
+});
+document.addEventListener('fullscreenchange',()=>{
+  const label=document.fullscreenElement?'Exit full screen':'Full screen';
+  expand.title=label;
+  expand.setAttribute('aria-label',label);
+});
+
+function notice(text) {
+  message.textContent = text;
+}
+function mark(event) {
+  gesture = event;
+  gestureId++;
+  gestureAt = performance.now();
+}
+function renderLibrary() {
+  const list=by('tracks');
+  list.replaceChildren();
+  const planned=[...(nativeState?.queuedIds??[]),...(nativeState?.order??[]).map(track=>track.id)];
+  for(const track of crateRecords(liveLibrary,planned,follow?.program?.current)){
+    const row=document.createElement('div');
+    row.className='record';
+    row.dataset.trackId=track.id;
+    const copy=document.createElement('span');
+    copy.className='record-copy';
+    const title=document.createElement('span');
+    title.textContent=track.title||'Untitled';
+    const details=document.createElement('span');
+    details.className='record-details';
+    details.textContent=track.details;
+    copy.append(title,details);
+    const bpm=document.createElement('span');
+    bpm.className='muted';
+    bpm.textContent=Number.isFinite(track.bpm)?`${Number(track.bpm.toFixed(1))} BPM`:'—';
+    const add=document.createElement('button');
+    add.type='button';
+    const queued=nativeState?.queuedIds?.includes(track.id)||nativeState?.order?.some(record=>record.id===track.id);
+    add.textContent=queued?'Queued':'Queue';
+    add.setAttribute('aria-label', [`${queued?'Queued':'Queue'} ${track.title}`,track.details].filter(Boolean).join(', '));
+    add.disabled=busy||queued||!/^virtualdj:[a-f0-9]{64}$/.test(track.id||'');
+    add.addEventListener('click',()=>void nativeAction({action:'queue',id:track.id},'cue'));
+    row.append(copy,bpm,add);
+    list.appendChild(row);
+  }
+}
+function updateButtons() {
+  const livePlay=Boolean(follow?.program?.playing);
+  const running=livePlay||Boolean(nativeState?.active&&!['discovering','catalog-ready'].includes(nativeState.phase));
+  const size=nativeState?.queueTotal??nativeState?.order?.length??0;
+  transport.disabled=busy||(!running&&(!nativeState?.connected||size<2||size>12));
+  transport.title=!running&&size>12?'Use New set to start a fresh queue.':'';
+  freshSet.disabled=!nativeState||busy||livePlay||nativeState.active;
+  transport.textContent=running?'Stop set':'Start set';
+  pacing.disabled=busy||running;
+  mix.disabled=busy||!livePlay||!nativeState?.canMixNow;
+  mix.title=mix.disabled?'Hyphy Engine enables early mixing when the next deck is cued.':'Mix into the next record';
+  renderQueue();
+}
+transport.addEventListener('click',()=>{
+  const stopping=transport.textContent==='Stop set';
+  if(!stopping&&soundPreference===true)streamAudio(true);
+  const setting=pacing.value;
+  const timing=setting.startsWith('blend-')?{blendSeconds:Number(setting.slice(6))}:
+    setting==='standard'?{}:{seconds:Number(setting)};
+  void nativeAction(stopping?{action:'stop'}:{action:'start',...timing},stopping?'pause':'cue');
+});
+mix.addEventListener('click',()=>void nativeAction({action:'mix'},'mix'));
+
+async function pollNative() {
+  if (liveBusy||busy) return;
+  liveBusy = true;
+  const revision=mutationRevision;
+  try {
+    const response=await fetch('/dj-native',{cache:'no-store'});
+    const data=await response.json();
+    if(revision!==mutationRevision)return;
+    const current=data.program;
+    if(!response.ok||!data.state)throw Error('Hyphy Engine is offline. Start the local engine to use music and Talk.');
+    nativeState=data.state;
+    if(current?.playing&&!follow?.program?.playing)mark('play');
+    else if(follow?.program?.playing&&!current?.playing)mark('pause');
+    else if(followKey&&current?.current&&followKey!==current.current){
+      nativeError='';
+      mark('handoff');
+    }
+    else if(current?.sessionPhase==='mixing'&&follow?.program?.sessionPhase!=='mixing')mark('mix');
+    else if(current?.playing&&Math.abs(current.clock?.bpm-(follow?.program?.clock?.bpm||current.clock?.bpm))>=.65)mark('tempo');
+    followKey=current?.current||'';
+    const receivedAt=performance.now();
+    const sample=programSample(current,follow?.sample,receivedAt,Date.now());
+    follow={program:current,telemetry:data.telemetry,receivedAt,sample};
+    const crate=new Map((current?.library||[]).map(track=>[track.id,track]));
+    for(const track of [...nativeState.order,...nativeState.candidates])crate.set(track.id,track);
+    liveLibrary=[...crate.values()];
+    const key=JSON.stringify([liveLibrary.map(t=>[t.id,t.title,t.artist,t.bpm,t.duration,t.remix,t.album,t.engineChecked]),nativeState.order.map(t=>t.id),nativeState.queuedIds,nativeState.active,nativeState.connected,current?.current]);
+    if(key!==nativeKey){nativeKey=key;renderLibrary();}
+    if(!busy&&!nativeError){
+      const searching=['queued','searching','reading','done','error'].includes(nativeState.search?.status) &&
+        (nativeState.phase==='discovering'||nativeState.search.status==='error');
+      notice(searching?nativeState.search.message:nativeState.connected?
+        nativeState.message||'Hyphy Engine connected • search the music catalog':
+        'Hyphy Engine is running • waiting for VirtualDJ readings');
+    }
+    updateButtons();
+  } catch(error) {
+    if(revision!==mutationRevision)return;
+    nextPollAt=performance.now()+2000;
+    if(follow&&performance.now()-follow.receivedAt>=PROGRAM_MAX_AGE_MS){follow=null;nativeState=null;}
+    if(!nativeError)notice(error.message);
+    updateButtons();
+  } finally {liveBusy=false;}
+}
+
+function liveFrame() {
+  const p=follow?.program,t=follow?.telemetry;
+  const now = performance.now();
+  const valid = p && now-follow.receivedAt<PROGRAM_MAX_AGE_MS;
+  const clock = p?.clock;
+  const bpm = Number.isFinite(clock?.bpm) ? clock.bpm : 120;
+  const ageMs = Math.max(0,now-(follow?.sample?.sampledAt??now));
+  const age = Math.min(ageMs,PROGRAM_MAX_AGE_MS)/1000;
+  const transportFresh = valid&&ageMs<PROGRAM_MAX_AGE_MS;
+  const transportPlaying = Boolean(transportFresh&&p.playing);
+  const playing = transportPlaying&&Number.isFinite(clock?.beatPosition);
+  const recordingPlaying = Boolean(transportPlaying&&p.current);
+  const deck = p?.current && t?.decks?.[1]?.id === p.current ? 1 : 0;
+  const beat = Math.max(0,(clock?.beatPosition||0)+(playing?bpm*age/60:0));
+  const current = liveLibrary.find(track=>track.id===p?.current);
+  const fader = Number.isFinite(t?.crossfader) ? t.crossfader : deck;
+  const trackTitle=valid ? current?.title || (p.current && t?.decks?.[deck]?.id===p.current ? t.decks[deck].title : '') : '';
+  const trackDuration=valid&&Number.isFinite(p.durationSeconds)&&p.durationSeconds>0 ? p.durationSeconds : null;
+  const trackElapsed=valid&&Number.isFinite(p.positionSeconds)
+    ? clamp(p.positionSeconds+(playing?age:0),0,trackDuration??Infinity) : null;
+  const trackProgress=trackDuration!==null&&trackElapsed!==null ? trackElapsed/trackDuration : -1;
+  const transitionIn=valid&&playing&&Number.isFinite(p.transitionInSeconds)
+    ? Math.max(0,p.transitionInSeconds-age) : null;
+  const trackPaused=Boolean(transportFresh&&trackTitle&&p.playing===false&&trackProgress>.001&&nativeState?.phase!=='completed');
+  return {trackTitle:trackTitle||'',trackArtist:valid?current?.artist||'':'',
+    artworkUrl:valid?current?.artworkPath||current?.artworkUrl||'':'',
+    trackProgress,trackDuration,trackElapsed,transitionIn,trackPaused,recordingPlaying,
+    currentRecord:valid?p.current||'':'',currentGenre:valid?current?.genre||'':'',
+    recordFinished:Boolean(valid&&!playing&&['completed','stopped'].includes(nativeState?.phase)),
+    beat,bpm,playing,energy:playing?current?.energy||.45:0,bass:0,level:0,deck,fader,
+    incoming:1-deck,progress:0,mixing:p?.sessionPhase==='mixing',
+    deckA:t?.decks?.[0]?.playing?1:0,deckB:t?.decks?.[1]?.playing?1:0,
+    titles:[t?.decks?.[0]?.title||(!deck?current?.title:null),t?.decks?.[1]?.title||(deck?current?.title:null)]};
+}
+
+activityPanel.addEventListener('toggle',()=>{
+  activityPolling?.abort();
+  activityPolling=null;
+  agentActivity=null;
+  agentActivityAt=-Infinity;
+  if(!activityPanel.matches(':popover-open'))return;
+  const poll=activityPolling=new AbortController();
+  void pollNative();
+  void pollAgentActivity(poll.signal);
+});
+
+async function pollAgentActivity(signal) {
+  try {
+    const response=await fetch('/dj-activity',{cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(3500)])});
+    if(!response.ok)return;
+    const current=await response.json();
+    if(!signal.aborted){
+      agentActivity=current;
+      agentActivityAt=performance.now();
+    }
+  }catch{}finally{
+    if(!signal.aborted)setTimeout(()=>{if(!signal.aborted)void pollAgentActivity(signal);},850);
+  }
+}
+
+function tick() {
+  const clock=performance.now();
+  if(clock>=nextPollAt){nextPollAt=clock+400;void pollNative();}
+  const frame=liveFrame();
+  frame.level=getNativeLevel();
+  if(hearStream&&usingNativeOutput)syncStreamAudioControls();
+  const nextDisplay=upNext({currentId:frame.currentRecord,program:follow?.program,
+    queue:nativeState,playing:frame.recordingPlaying});
+  const queued=nextDisplay.upcoming;
+  const next=queued ? liveLibrary.find(item=>item.id===queued.id&&(item.artworkPath||item.artworkUrl))||queued : null;
+  const talk=talkVoice.pose(clock,nativeState);
+  talkMix(Boolean(talk?.duckMusic),Boolean(talk?.audibleOutput));
+  const recordTarget=crateSelectionTarget(next,{
+    mixing:frame.mixing||nativeState?.phase==='mixing',
+    transitionIn:nextDisplay.timingMatches?frame.transitionIn:null, gesture:talk?.gesture,
+  });
+  const payload={...frame,venue:Number(venue.value),lineup:lineupMask(),showCrates:crateVisibility.checked,showTable:tableVisibility.checked,headphones:headphones.checked,
+    talkPhase:talk?.phase||'',talkGesture:talk?.gesture||'',talkEmotion:talk?.emotion||'',talkLevel:talk?.level||0,
+    moveFeedbackId:talk?.feedback?.id??0,moveFeedbackName:talk?.feedback?.move||'',
+    moveFeedbackDirection:talk?.feedback?.direction??0,
+    recordTarget,targetGenre:next?.genre||''};
+  world.update({...payload,gestureId,gesture});
+  const scene=world.stageState();
+  talkVoice.scene(scene ? {...scene,venue:venueNames.get(scene.venueIndex)||'Unknown'} : null,clock);
+  stage.dataset.renderedStage=JSON.stringify(scene);
+  stage.dataset.music=JSON.stringify({source:'native',...payload,gesture,gestureId,musicGain:nativeOutput.audio.volume,
+    audio:hearStream&&usingNativeOutput?nativeOutput.diagnostics():null});
+  const recordKey=frame.recordFinished?'':frame.currentRecord;
+  recordDisplay.warm(next?.artworkPath||next?.artworkUrl);
+  recordDisplay.present(recordKey,frame.artworkUrl,frame.recordingPlaying);
+  by('now-playing').hidden=!frame.trackTitle||!(cinematic||by('native-hud').checked)||frame.recordFinished;
+  const trackDisplay=[frame.trackTitle,frame.trackArtist,frame.trackPaused].join('\u001f');
+  if(trackDisplay!==trackKey){
+    trackKey=trackDisplay;
+    by('now-title').textContent=frame.trackTitle;
+    by('now-artist').textContent=[frame.trackArtist,frame.trackPaused?'Paused':''].filter(Boolean).join(' · ');
+  }
+  by('now-timing').hidden=frame.trackElapsed===null&&frame.trackDuration===null;
+  by('now-progress').hidden=frame.trackProgress<0;
+  by('now-progress').value=Math.max(0,frame.trackProgress);
+  setText(by('now-time'),[frame.trackElapsed,frame.trackDuration].map(value=>value===null?'—':clockText(value)).join(' / '));
+  const nextLine=by('now-next');
+  nextLine.hidden=!nextDisplay.visible;
+  if(nextLine.dataset.state!==nextDisplay.state)nextLine.dataset.state=nextDisplay.state;
+  if(nextLine.dataset.recordingId!==nextDisplay.recordingId)nextLine.dataset.recordingId=nextDisplay.recordingId;
+  setText(by('now-next-track'),nextDisplay.label);
+  const transition=!nextDisplay.timingMatches||frame.transitionIn===null?'':frame.mixing?'Mixing now':
+    frame.transitionIn>0?`Mix in ${clockText(Math.ceil(frame.transitionIn))}`:'Mix due';
+  by('now-transition').hidden=!transition;
+  setText(by('now-transition'),transition);
+  by('bpm').textContent=Number.isFinite(follow?.program?.clock?.bpm)?`${frame.bpm.toFixed(1)} BPM`:'—';
+  if(activityPanel.matches(':popover-open')){
+    const agent=clock-agentActivityAt<5000?agentActivity:null;
+    const activity=resolveActivity({isNative:true,state:nativeState,agent,operation,frame,next,
+      nativeError:clock-nativeErrorAt<6000?nativeError:'',gesture,recent:clock-gestureAt<1600,
+      voiceWork:talk?.workPhase,talkPhase:talk?.phase});
+    const title=activity.title||(frame.playing?'Playing':nativeState?'Waiting for playback':'Connecting to Hyphy Engine');
+    const from=nativeState?.blendFrom, to=nativeState?.blendTitle;
+    const detail=title==='Mixing tracks'&&from&&to?`${from} → ${to}`:activity.detail||(title==='Playing'?frame.trackTitle:'');
+    const searching=['Searching the crate','Crate search queued','Finding a replacement track'].includes(title);
+    const text=[detail,searching?searchCounts(nativeState?.search):''].filter(Boolean).join('\n');
+    const key=JSON.stringify([title,text]);
+    if(key!==activityKey){
+      activityKey=key;
+      setText(activityStatus,title);
+      setText(activityDetail,text);
+      activityDetail.hidden=!text;
+    }
+  }else{
+    activityKey='';
+  }
+}
+updateButtons();
+setInterval(tick,62);

@@ -64,8 +64,22 @@ function artworkUrl(value){
       /^\/image_size\/\d{1,4}x\d{1,4}\/[a-f0-9-]+\.(?:jpg|jpeg|png|webp)$/i.test(url.pathname))return url.href;
   }catch{}
 }
-const record=({id,title,artist,bpm,energy,genre,provider,source,artworkUrl:art})=>
-  ({id,title,artist,bpm,energy,genre:typeof genre==='string'?genre.slice(0,80):'',provider,source,artworkUrl:artworkUrl(art)});
+const coverPath=/^\/api\/track-artwork\/[a-f0-9]{64}$/;
+const record=({id,title,artist,bpm,energy,genre,provider,source,artworkUrl:art,artworkPath})=>
+  ({id,title,artist,bpm,energy,genre:typeof genre==='string'?genre.slice(0,80):'',provider,source,
+    artworkUrl:artworkUrl(art),artworkPath:typeof artworkPath==='string'&&coverPath.test(artworkPath)?artworkPath:undefined});
+
+async function artwork(path) {
+  if(!coverPath.test(path))return null;
+  const response=await engineResponse(path,undefined,undefined,4000);
+  const type=response.headers['content-type'];
+  if(response.statusCode!==200||!['image/jpeg','image/png','image/webp'].includes(type)){
+    response.destroy();
+    return null;
+  }
+  const data=await readResponse(response,2_000_000,false);
+  return data.length?{type,data}:null;
+}
 const deckRecord=({id,title,playing,bpm,controls})=>({id,title,playing,bpm,originalBpm:controls?.originalBpm,pitch:controls?.pitch});
 const activityText=(value,max=240)=>typeof value==='string'?value.slice(0,max):'';
 function publicScan(scan){
@@ -82,7 +96,7 @@ function publicState(session){
     ? session.mixPlans?.[index] : null;
   const nextId=session.active&&Number.isInteger(index)&&index>=0?session.order?.[index+1]?.id:null;
   return {id:session.id,phase:session.phase,active:session.active,index:Number.isInteger(index)?index-offset:index,
-    message:session.message,startedAt:session.startedAt,planId:session.executionPlan?.id||null,
+    message:session.message,queueTotal:session.order?.length??0,startedAt:session.startedAt,planId:session.executionPlan?.id||null,
     blendFrom:session.phase==='mixing' ? activityText(session.order?.[index]?.title,120) : '',
     blendTitle:session.phase==='mixing' ? activityText(session.order?.find(t=>t.id===session.activeHandoff?.to)?.title ||
       session.order?.[index+1]?.title,120) : '',
@@ -98,6 +112,8 @@ function publicState(session){
     analysis:session.backgroundAnalysis&&{status:session.backgroundAnalysis.status,message:session.backgroundAnalysis.message},
     startup:session.startup&&{status:session.startup.status},
     rolling:session.active&&session.rollingQueue&&{status:session.rollingQueue.status},
+    stagedStatus:['needs-analysis','analyzing','ready','blocked'].includes(staged?.status)?staged.status:null,
+    handoffHeld:session.copilot?.held===true||session.copilot?.mode==='off',
     staged:staged&&['needs-analysis','analyzing','ready'].includes(staged.status)
       ? staged.tracks.slice(offset,offset+12).map(record) : [],
     queuedIds:(staged?.tracks||session.order||[]).slice(offset,offset+12).map(track=>track.id),
@@ -154,6 +170,23 @@ async function run(input) {
       return publicState(await post('/api/library',{action:'search',query:input.query.trim(),bpmMin:40,bpmMax:300}));
     }
     const current=await request(LIVE_SESSION);
+    if(input.action==='new-set'){
+      const expected={
+        sessionId:current.id,startedAt:current.startedAt??null,planId:current.executionPlan?.id??null,
+        queueTotal:current.order?.length??0,
+      };
+      const refused=message=>Object.assign(Error(message),{status:409});
+      if(!input.expected||Object.keys(expected).some(key=>input.expected[key]!==expected[key]))
+        throw refused('The set changed. Check the queue before starting a new set.');
+      if(current.active||current.telemetry?.decks?.some(deck=>deck.playing===true))
+        throw refused('Pause playback and finish preparation before starting a fresh set.');
+      try{await request('/api/dj-agent',{action:'fresh'},cfg.token);}
+      catch(error){if(!error.accepted)throw error;}
+      const fresh=await request(LIVE_SESSION);
+      if(fresh.id===current.id||fresh.active||fresh.order?.length)
+        throw refused('A fresh set could not be confirmed. Check the queue before continuing.');
+      return publicState(fresh);
+    }
     if(input.action==='start'){
       if(current.active)throw Error('An Hyphy Engine set is already active.');
       if(input.ids!==undefined&&(!Array.isArray(input.ids)||input.ids.length<2||input.ids.length>12||
@@ -229,4 +262,4 @@ async function voice(input) {
   }
   throw Error('Unknown Talk action.');
 }
-module.exports={getState,getActivity,run,voice};
+module.exports={artwork,getState,getActivity,run,voice};
