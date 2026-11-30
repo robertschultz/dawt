@@ -5,6 +5,7 @@ import { bindDotVoice } from './dj-voice.js';
 import { createNowRecord } from '../../src/now-record.js';
 import { createVirtualDJOutput } from './virtualdj-audio.js';
 import { createTalkMix } from '../../src/talk-mix.js';
+import { displayTrackTitle } from './display-track-title.mjs';
 import { upNext } from './up-next.mjs';
 import { PROGRAM_MAX_AGE_MS, programSample } from './program-clock.mjs';
 const clamp = (value,min,max) => Math.max(min,Math.min(value,max));
@@ -453,7 +454,7 @@ function tick() {
   const trackDisplay=[frame.trackTitle,frame.trackArtist,frame.trackPaused].join('\u001f');
   if(trackDisplay!==trackKey){
     trackKey=trackDisplay;
-    by('now-title').textContent=frame.trackTitle;
+    by('now-title').textContent=displayTrackTitle(frame.trackTitle);
     by('now-artist').textContent=[frame.trackArtist,frame.trackPaused?'Paused':''].filter(Boolean).join(' · ');
   }
   by('now-timing').hidden=frame.trackElapsed===null&&frame.trackDuration===null;
