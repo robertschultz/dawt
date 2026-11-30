@@ -15,6 +15,8 @@ export function explicitStop(text){
     || /^(?:hold the music|cancel playback|cancel start)$/.test(words);
 }
 const timed=({startMs,endMs})=>Number.isFinite(startMs)&&Number.isFinite(endMs)&&startMs>=0&&endMs>startMs;
+const liveTranscriptFrameMs=200;
+const framedTranscript=({startMs,endMs})=>startMs%liveTranscriptFrameMs===0&&endMs-startMs===liveTranscriptFrameMs;
 const nameWord=String.raw`\p{Lu}[\p{L}\p{M}\p{N}'’-]*`;
 const namedPlay=new RegExp(String.raw`^(?:(?:[Cc]an|[Cc]ould|[Ww]ould) you )?(?:[Pp]lease )?(?:[Pp]lay|[Ss]tart playing) (${nameWord}(?: ${nameWord}){0,2})(?:, please)?\.?$`,'u');
 
@@ -23,12 +25,16 @@ function directTransport(text,parts,previousEndMs){
   const words=transportWords(text);
   if(/^(?:mix|transition) (?:right )?now$/.test(words) ||
      /^(?:next(?: track| song)?|play next|(?:play|go to|skip to) the next (?:track|song)|bring in the next track|mix (?:it in|into the next track)|transition(?: next|(?: to| into) the next track))$/.test(words))return {text:'transition now'};
-  // Deltas carry time ranges, but the protocol does not identify completed
-  // turns. Only a short, contiguous span can qualify for a new play request.
+  // GPT-Live's approximate 200 ms intervals can omit frames between words.
+  // Allow two omitted frames only for a short, entirely frame-aligned span.
+  // The exact request grammar and microphone settling still apply.
+  const framed=parts.length>1&&parts.every(framedTranscript)
+    &&parts.at(-1).endMs-parts[0].startMs<=3500;
+  const maxGapMs=framed?2*liveTranscriptFrameMs:120;
   if(!parts.every((part,index)=>{
     if(!timed(part)||part.startMs<previousEndMs)return false;
     const prev=parts[index-1];
-    return !prev||(part.startMs>=prev.endMs&&part.startMs-prev.endMs<=120);
+    return !prev||(part.startMs>=prev.endMs&&part.startMs-prev.endMs<=maxGapMs);
   }))return null;
   const subject=namedPlay.exec(text)?.[1];
   if(subject&&!/\b(?:play|start|stop|pause|skip|mix|transition)\b/i.test(subject)){

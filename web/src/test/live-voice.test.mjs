@@ -98,6 +98,42 @@ test('rapid, overlapping and untimed input is ineligible for transcript fallback
   assert.deepEqual(requests, []);
 });
 
+test('captured GPT-Live frames dispatch one explicit play request even if delegation is absent', t => {
+  let speaking = true;
+  const { requests, fragment, delegate, wait } = talk(t, ()=>speaking);
+  fragment(' Play', 3400, 3600);
+  wait(307);
+  fragment(' Daft Punk', 3600, 3800);
+  wait(536);
+  fragment(', please', 4200, 4400);
+  wait(950);
+  assert.deepEqual(requests, []);
+  speaking = false;
+  wait(950);
+  assert.deepEqual(requests.map(({id,text})=>[id,text]), [[null,'Play Daft Punk, please']]);
+  delegate('late-delegation', 4600);
+  wait(1050);
+  assert.equal(requests.length, 1);
+});
+
+test('the frame allowance does not join distant, overlapping or conditional speech', t => {
+  const { requests, fragment, wait } = talk(t);
+  fragment('Play', 1000, 1200);
+  fragment(' Daft Punk', 1800, 2000);
+  wait(1500);
+  fragment('Play', 4000, 4200);
+  fragment(' Daft Punk', 4000, 4200);
+  wait(1500);
+  fragment('Play', 6000, 6200);
+  fragment(' Daft Punk', 6400, 6600);
+  fragment(' after this track.', 6800, 7000);
+  wait(1500);
+  fragment('Play', 9000, 9180);
+  fragment(' Daft Punk', 9301, 9501);
+  wait(1500);
+  assert.deepEqual(requests, []);
+});
+
 test('a late model delegation cannot consume speech that started after it', t => {
   const { requests, fragment, delegate, wait } = talk(t);
   fragment('Play Daft Punk', 100, 800);
