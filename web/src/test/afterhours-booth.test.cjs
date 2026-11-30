@@ -339,10 +339,17 @@ test('Activity follows a Curator lookup and explains an automatic mix hold', asy
     state: (await adapter.getState()).state, agent: {evaluating: true, message: 'Old agent activity'},
     frame: {playing, recordingPlaying}});
 
-  Object.assign(session, {active: true, phase: 'playing',
+  Object.assign(session, {active: true, phase: 'playing', copilot: {mode: 'leading'},
     catalogSearch: {status: 'error', message: 'Old catalog error'},
     rollingQueue: {status: 'searching', reason: 'curator-pending'}});
   assert.deepEqual(await activity(true), {title: 'Finding another track', detail: 'Waiting for Curator’s results.', busy: true});
+  for (const copilot of [{mode: 'leading', held: true}, {mode: 'mix'},
+    {mode: 'leading', command: {status: 'pending'}}]) {
+    session.copilot = copilot;
+    assert.deepEqual((await adapter.getState()).state.rolling, {status: 'searching'});
+    assert.notEqual((await activity(true)).title, 'Finding another track');
+  }
+  session.copilot = {mode: 'leading'};
 
   session.catalogSearch = {status: 'searching', term: 'Related artist'};
   assert.equal((await activity(true)).title, 'Searching the crate');

@@ -104,7 +104,10 @@ function playbackBlock(session){
 function publicState(session){
   const block=playbackBlock(session);
   const rolling=session.rollingQueue;
-  const pendingCurator=session.active&&rolling?.status==='searching'&&rolling.reason==='curator-pending';
+  const control=session.copilot;
+  const pendingCurator=session.active&&session.phase==='playing'&&session.resumeBlocked!==true&&
+    control?.mode==='leading'&&control.held!==true&&control.command?.status!=='pending'&&
+    rolling?.status==='searching'&&rolling.reason==='curator-pending';
   const verifiedExit=!block&&session.phase==='takeover'&&rolling?.status==='held'&&rolling.reason==='verified-exit';
   const index=session.index;
   const offset=session.active&&Number.isInteger(index) ? Math.max(0,index-2) : 0;
