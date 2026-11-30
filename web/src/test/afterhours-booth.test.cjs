@@ -268,6 +268,8 @@ test('the blocked restart shows spare deck changes ahead of stale agent activity
       {deck: 4, identityChanged: true},
     ]},
     lastError: privateText,
+    catalogSearch: {status: 'error', message: privateText},
+    crateDig: {status: 'digging', term: privateRecording, updated: Date.now() / 1000},
     backgroundAnalysis: {status: 'analyzing', message: privateText},
     events: [{kind: 'analysis', text: privateText}],
   });
@@ -280,6 +282,8 @@ test('the blocked restart shows spare deck changes ahead of stale agent activity
   const detail = 'Afterhours found different recordings on spare decks C and D. Check those decks in VirtualDJ before restarting.';
   assert.deepEqual(state.playbackBlock, {title, detail});
   assert.equal(state.message, detail);
+  assert.equal(state.search, null);
+  assert.equal(state.dig, null);
   const published = JSON.stringify(state);
   assert.ok(!published.includes(privateText));
   assert.ok(!published.includes(privateRecording));
@@ -288,6 +292,13 @@ test('the blocked restart shows spare deck changes ahead of stale agent activity
   assert.deepEqual(resolveActivity({isNative: true, state, agent: oldAgent, frame: {mixing: true},
     operation: {name: 'start', detail: 'Trying to start'}, nativeError: privateText, voiceWork: 'evaluating'}),
   {title, detail, busy: false});
+
+  Object.assign(session, {resumeBlocked: false, phase: 'discovering',
+    catalogSearch: {status: 'searching', message: 'Checking the crate'},
+    crateDig: {status: 'digging', term: 'house'}});
+  const unblocked = (await adapter.getState()).state;
+  assert.equal(unblocked.search.status, 'searching');
+  assert.equal(unblocked.dig.term, 'house');
   assert.deepEqual(requests(), []);
 });
 

@@ -120,8 +120,8 @@ function publicState(session){
     tempo:session.tempoControl&&{status:session.tempoControl.status,targetBpm:session.tempoControl.targetBpm},
     nextBlend:nextId&&typeof transition?.label==='string'&&typeof transition.reason==='string'
       ? {nextId,label:transition.label.slice(0,60),reason:transition.reason.slice(0,145)} : null,
-    search:publicScan(session.catalogSearch),
-    dig:publicScan(session.crateDig),
+    search:block?null:publicScan(session.catalogSearch),
+    dig:block?null:publicScan(session.crateDig),
     events:(block?[]:(session.events||[]).slice(-14)).map(row=>({at:row.at,kind:activityText(row.kind,30),text:activityText(row.text)})),
     analysis:block?null:session.backgroundAnalysis&&{status:session.backgroundAnalysis.status,message:session.backgroundAnalysis.message},
     startup:session.startup&&{status:session.startup.status},
