@@ -12,6 +12,7 @@ const commands = [];
 let agent;
 let exact;
 let adapter;
+let booth;
 
 const originalRequest = http.request;
 try {
@@ -23,6 +24,8 @@ try {
       commands.push({path:url.pathname, wanted, token:options.headers['X-DJ-Token']});
       let payload;
       if (url.pathname === '/api/config') payload = {service:'hyphy-engine-music', token};
+      else if (url.pathname === '/api/control-state') payload = booth;
+      else if (url.pathname === '/api/set-session') payload = {id:'fixture-engine',phase:'stopped'};
       else if (url.pathname === '/api/dj-agent' && options.headers['X-DJ-Token'] === token) {
         payload = wanted && exact ? {...agent, voiceStopRequest:exact[wanted]??null} : agent;
       } else throw Error(`Unexpected fixture route ${options.path}.`);
@@ -41,6 +44,7 @@ beforeEach(() => {
   commands.length = 0;
   agent = {status:'idle', message:'Conversation ended.', messages:[{id:id+'-reply',text:pending}]};
   exact = undefined;
+  booth = {};
 });
 
 const delegate = {action:'delegate',text:'Stop the music',messageId:id,sessionId:'fixture-talk-session'};
@@ -85,7 +89,7 @@ test('older unscoped Engine replies and different request identities keep the no
 
 test('Activity uses only the current Stop outcome and never sends request details', async () => {
   const {resolveActivity} = await import('../dj-activity.js');
-  const frame = {playing:false,mixing:false};
+  const frame = {playing:false,mixing:false,transportPaused:true};
   const state = {phase:'mixing',search:{status:'searching',term:'Earlier crate scan'}};
   for (const [status,title] of [['pending','Stopping playback'],['unconfirmed','Pause unconfirmed'],['confirmed','Playback paused']]) {
     agent.voiceStopRequest = {id,status,message:'opaque internal text',current:true,digest:'private digest',before:{deck:3}};
@@ -105,4 +109,17 @@ test('Activity uses only the current Stop outcome and never sends request detail
   }
   agent.voiceStopRequest = {id,status:'superseded',message:'Old scope.',current:false};
   assert.equal((await adapter.getActivity()).voiceStop,null);
+});
+
+test('the native pause flag includes both spare decks without projecting their metadata', async () => {
+  for (const [decks,expected] of [
+    [[false,false,false,false],true],[[false,false,true,false],false],
+    [[false,false,null,false],false],[[false],false],[[],false]
+  ]) {
+    booth.telemetry = {sampledAt:42,decks:decks.map((playing,index)=>({playing,title:`Deck ${index+1}`}))};
+    const state = await adapter.getState();
+    assert.equal(state.telemetry.allDecksPaused,expected);
+    assert.equal(state.telemetry.decks.length,Math.min(2,decks.length));
+    assert.equal(state.telemetry.sampledAt,42);
+  }
 });

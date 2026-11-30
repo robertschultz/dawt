@@ -179,7 +179,9 @@ function getState(){
         positionSeconds:p.positionSeconds,durationSeconds:p.durationSeconds,
         nextTrack:p.nextTrack&&record(p.nextTrack),
         library:(p.library||[]).filter((track,index)=>index<100||track.id===p.current).map(record)},
-      telemetry:{sampledAt:t?.sampledAt,crossfader:t?.crossfader,decks:t?.decks?.slice(0,2).map(deckRecord)}};
+      telemetry:{sampledAt:t?.sampledAt,crossfader:t?.crossfader,decks:t?.decks?.slice(0,2).map(deckRecord),
+        allDecksPaused:Array.isArray(t?.decks)&&t.decks.length>=2
+          &&t.decks.every(deck=>deck?.playing===false)}};
   })().finally(()=>statusRequest=null);
   return statusRequest;
 }

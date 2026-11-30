@@ -38,7 +38,7 @@ export function resolveActivity({isNative,state,agent,nativeError,operation,fram
   if(stop?.status==='pending')return item('Stopping playback',stop.message,true);
   if(stop?.status==='unconfirmed')return item('Pause unconfirmed',stop.message);
   if(isNative&&state?.playbackBlock)return item(state.playbackBlock.title,state.playbackBlock.detail);
-  if(stop?.status==='confirmed'&&!(frame.recordingPlaying??frame.playing))return item('Playback paused',stop.message);
+  if(stop?.status==='confirmed'&&frame.transportPaused===true)return item('Playback paused',stop.message);
   if(isNative&&nativeError)return item('Hyphy Engine needs attention',nativeError);
   if(operation&&operations[operation.name])return item(operations[operation.name],operation.detail,true);
   if(state?.phase==='mixing'||frame.mixing){
@@ -82,7 +82,7 @@ export function resolveActivity({isNative,state,agent,nativeError,operation,fram
   if(selection&&frame.scheduled)return item('Next record selected',selection.detail);
   if(nativeBlend&&frame.scheduled)return item(nativeBlend.label,nativeBlend.reason);
   if(frame.scheduled)return item('Next deck cued',next?.title||'Waiting for the mix point');
-  if(recent&&reactions[gesture]){
+  if(recent&&reactions[gesture]&&(!isNative||gesture!=='pause'||frame.transportPaused===true)){
     const detail=gesture==='cue' ? next?.title : gesture==='handoff' ? frame.trackTitle : '';
     return item(reactions[gesture],detail||'');
   }

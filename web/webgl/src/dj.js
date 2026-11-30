@@ -380,7 +380,7 @@ function liveFrame() {
   const trackPaused=Boolean(paused&&trackTitle&&trackProgress>.001&&nativeState?.phase!=='completed');
   return {trackTitle:trackTitle||'',trackArtist:valid?current?.artist||'':'',
     artworkUrl:valid?current?.artworkPath||current?.artworkUrl||'':'',
-    trackProgress,trackDuration,trackElapsed,transitionIn,trackPaused,recordingPlaying,
+    trackProgress,trackDuration,trackElapsed,transitionIn,trackPaused,recordingPlaying,transportPaused:paused,
     currentRecord:valid?p.current||'':'',currentGenre:valid?current?.genre||'':'',
     recordFinished,
     beat,bpm,playing,energy:playing?current?.energy||.45:0,bass:0,level:0,deck,fader,

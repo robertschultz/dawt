@@ -19,7 +19,10 @@ export function programTransport(follow, now, phase) {
   const fresh = valid && program.connected!==false && Number.isFinite(follow.sample?.nativeTime)
     && ageMs<PROGRAM_MAX_AGE_MS;
   const playing = fresh && program.playing===true;
-  const paused = fresh && program.playing===false;
+  const telemetry = follow?.telemetry;
+  const paused = fresh && program.connected===true && program.playing===false
+    && telemetry?.allDecksPaused===true && Number.isFinite(telemetry.sampledAt)
+    && Math.abs(telemetry.sampledAt*1000-follow.sample.nativeTime)<1;
   const recordFinished = valid && (phase==='stopped'&&paused || phase==='completed'&&!playing);
   return {valid,playing,paused,age:Math.min(ageMs,PROGRAM_MAX_AGE_MS)/1000,recordFinished};
 }

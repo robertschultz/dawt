@@ -245,13 +245,15 @@ test('a timed-out Stop reports an unconfirmed pause instead of its acknowledgeme
   const {finalDelegatedMessage} = await import('../afterhours/live-voice.js');
   assert.equal(finalDelegatedMessage({working:true,phase:'stopping',message:'Waiting for deck confirmation.',stopStatus:'pending'},true),
     'Deck pause is still unconfirmed. Check VirtualDJ.');
+  assert.equal(finalDelegatedMessage({working:false,phase:'stopping',message:'Waiting for deck confirmation.',stopStatus:'pending'},true),
+    'Deck pause is still unconfirmed. Check VirtualDJ.');
   assert.equal(finalDelegatedMessage({working:false,phase:'idle',message:'Music stopped.'}),'Music stopped.');
   assert.equal(finalDelegatedMessage({working:true,phase:'searching',message:'Still looking.'}),'Still looking.');
 });
 
 for (const [renderer,entry] of [['Unreal','../dj-voice.js'],['WebGL','../../webgl/src/dj-voice.js']]) {
   test(`${renderer} sends one final Stop result for the same delegation`, async () => {
-    const [{readFileSync},{runInNewContext},{finalDelegatedMessage}] = await Promise.all([
+    const [{readFileSync},{runInNewContext},{delegatedProgress,finalDelegatedMessage}] = await Promise.all([
       import('node:fs'),import('node:vm'),import('../afterhours/live-voice.js')
     ]);
     const source=readFileSync(new URL(entry,import.meta.url),'utf8');
@@ -267,13 +269,53 @@ for (const [renderer,entry] of [['Unreal','../dj-voice.js'],['WebGL','../../webg
       const requests=new Set(), calls=[], updates=[], finals=[];
       const session={sessionId:'voice-fixture',ready:true,audio:null,context:message=>updates.push(message),
         result:(text,id)=>finals.push({text,id})};
-      const context={requests,session,finalDelegatedMessage,workPhase:'',status:'listening',
+      const context={requests,session,delegatedProgress,finalDelegatedMessage,workPhase:'',status:'listening',
         crypto:{randomUUID:()=> 'fixture-stop'},performance:{now:()=>1},setTimeout:fn=>fn(),
         action:async request=>{calls.push(request);return calls.length===1?pending:settled;}};
       await runInNewContext(`(async()=>{${delegate};await delegate({id:'delegation',text:'Stop the music',sessionId:'voice-fixture'});})()`,context);
       assert.deepEqual(calls.map(call=>[call.action,call.messageId]),[['delegate','fixture-stop'],['progress','fixture-stop']]);
       assert.deepEqual(updates,[pending.message]);
       assert.deepEqual(finals,[{text:reply,id:'delegation'}]);
+      assert.equal(requests.size,0);
+    }
+  });
+
+  test(`${renderer} retries only Stop progress and settles the original turn within its deadline`,async()=>{
+    const [{readFileSync},{runInNewContext},{delegatedProgress,finalDelegatedMessage}] = await Promise.all([
+      import('node:fs'),import('node:vm'),import('../afterhours/live-voice.js')
+    ]);
+    const source=readFileSync(new URL(entry,import.meta.url),'utf8');
+    const delegate=source.slice(source.indexOf('async function delegate('),source.indexOf("button.addEventListener('click'"));
+    for(const outcome of ['recovered','timed-out','late-response','closed','legacy']){
+      let now=0;
+      const requests=new Set(), calls=[], updates=[], finals=[];
+      const session={sessionId:'voice-fixture',ready:true,audio:null,context:message=>updates.push(message),
+        result:(text,id)=>finals.push({text,id})};
+      const context={requests,session,delegatedProgress,finalDelegatedMessage,workPhase:'',status:'listening',
+        crypto:{randomUUID:()=> 'fixture-stop'},performance:{now:()=>now},
+        setTimeout:(callback,delay)=>{now+=delay;callback();},action:async(request,signal)=>{
+          calls.push(request);
+          if(calls.length===1)return outcome==='legacy'
+            ? {working:true,phase:'evaluating',message:'Checking.'}
+            : {working:true,phase:'stopping',message:'Waiting.',stopStatus:'pending'};
+          assert.equal(Boolean(signal),outcome!=='legacy');
+          if(outcome==='recovered'&&calls.length===3)return {working:false,stopStatus:'confirmed',message:'Decks paused.'};
+          if(outcome==='closed')session.sessionId='replacement';
+          if(outcome==='timed-out')now=44999;
+          if(outcome==='late-response'){
+            now=45001;
+            return {working:false,stopStatus:'confirmed',message:'Late result.'};
+          }
+          throw Error('Temporary relay outage.');
+        }};
+      await runInNewContext(`(async()=>{${delegate};await delegate({id:'original',text:'Stop the music',sessionId:'voice-fixture'});})()`,context);
+      const expected={recovered:'Decks paused.', 'timed-out':'Deck pause is still unconfirmed. Check VirtualDJ.',
+        'late-response':'Deck pause is still unconfirmed. Check VirtualDJ.',legacy:'Temporary relay outage.'}[outcome];
+      assert.deepEqual(finals,expected?[{text:expected,id:'original'}]:[]);
+      assert.equal(calls.filter(call=>call.action==='delegate').length,1);
+      assert.equal(calls.filter(call=>call.action==='progress').length,outcome==='recovered'?2:1);
+      assert.ok(calls.every(call=>call.messageId==='fixture-stop'&&call.sessionId==='voice-fixture'));
+      assert.deepEqual(updates,[outcome==='legacy'?'Checking.':'Waiting.']);
       assert.equal(requests.size,0);
     }
   });
