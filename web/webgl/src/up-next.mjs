@@ -29,7 +29,11 @@ export function upNext({ currentId, program, queue, playing }) {
   const timingMatches = Boolean(playing && upcoming && atQueueHead && scheduledPhase && !queue.handoffHeld &&
     program.nextTrack?.id === upcoming.id && program.sessionPhase === queue.phase);
 
-  let state = 'hidden';
+  const verifiedHold = sameRun && playing && queue.active === false && queue.phase === 'takeover' &&
+    program.sessionPhase === queue.phase && queue.rolling?.status === 'held' &&
+    queue.rolling.reason === 'verified-exit' && currentId && currentId === program.current &&
+    currentId === queue.rolling.currentId;
+  let state = verifiedHold ? 'held' : 'hidden';
   if (upcoming) state = 'committed';
   else if (queue?.active && playing) {
     const search = sameRun ? queue.search?.status : null;
