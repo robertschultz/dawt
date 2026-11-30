@@ -5,6 +5,7 @@ const {isAbsolute}=require('node:path');
 const WINDOW_SECONDS=.05;
 const MAX_FILE_BYTES=128*1024*1024;
 const CLOCK_DRIFT_MS=100;
+const MAX_PACKET_GAP_MS=150;
 const FULL_SCALE=32768;
 
 function dbfs(power) {
@@ -17,6 +18,7 @@ function createMasterMeter(onWindow) {
   let emit=onWindow;
   let previous=null;
   let segment=0;
+  let segmentStartReason;
   let seenFrames=0;
   let routeFloor=-Infinity;
   let window=null;
@@ -30,8 +32,10 @@ function createMasterMeter(onWindow) {
     else if(rate!==previous.rate)boundary='rate';
     else if(sequence!==((previous.sequence+1)>>>0))boundary='sequence';
     else if(mono<previous.mono||Math.abs((wall-previous.wall)-(mono-previous.mono))>CLOCK_DRIFT_MS)boundary='clock';
+    else if(mono-previous.mono>MAX_PACKET_GAP_MS)boundary='receipt-gap';
     if(boundary){
       segment++;
+      segmentStartReason=boundary;
       seenFrames=0;
       routeFloor=boundary==='source'?-Infinity:routeNumber;
       window=null;
@@ -63,7 +67,8 @@ function createMasterMeter(onWindow) {
       if(window.frames!==windowFrames)continue;
       const {firstFrame,firstSequence,firstPacketFrame,firstReceivedAtMs,firstReceiptMonotonicMs,
         firstRouteReadbackMonotonicMs,frames:measured,squares,peak,railSamples}=window;
-      const row={schemaVersion:1,meterId,segment,captureGeneration:capture.generation,captureRevision:revision,
+      const row={schemaVersion:1,meterId,segment,...(firstFrame===0?{segmentStartReason}:{}),
+        captureGeneration:capture.generation,captureRevision:revision,
         sampleRate:rate,firstFrame,frames:measured,firstSequence,lastSequence:sequence,firstPacketFrame,
         lastPacketFrameExclusive:end,firstReceivedAtMs,receivedAtMs:wall,firstReceiptMonotonicMs,
         receiptMonotonicMs:mono,route:window.route,firstRouteReadbackMonotonicMs,

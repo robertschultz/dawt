@@ -178,7 +178,7 @@ function createVirtualDJAudio(port,{input,clock=()=>performance.now(),wallClock=
       }
     }
     if(meter)meter(packet,{rate,frames,capture,revision:captureRevision,wall:wallClock(),mono:now,
-      route:meterRoute(now),routeNumber:physicalRoute?.number??-Infinity});
+      route:meterRoute(now),routeNumber:probeNumber});
     if(owner&&now<owner.permitEnd&&packets.length<32)packets.push(packet);
     probe(now);
   });

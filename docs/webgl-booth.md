@@ -26,7 +26,7 @@ Set `HYPHY_STAGE_WEBGL_PORT` for a separate local booth port. The server listens
 
 Set `HYPHY_STAGE_MASTER_METER_FILE` to a new absolute JSONL path outside the checkout when starting the Stage instance that receives VirtualDJ audio over UDP. Stage writes private 50 ms stereo level summaries and stops at 128 MiB. The file contains RMS, peak, rail counts, packet and frame ranges, and data for matching the windows to a capture. It contains no PCM.
 
-A window’s `route` is `device` only when the matching helper has recently confirmed device routing across the window. `unknown` means that readback is unavailable. The wall and monotonic timestamps describe packet receipt. Join the measurements to verified Afterhours handoff receipts to grade a set.
+A window’s `route` is `device` only when the matching helper has recently confirmed device routing across the window. `unknown` means that readback is unavailable. The wall and monotonic timestamps describe packet receipt. If more than 150 ms elapses between packets, the meter discards the partial window and starts a new segment marked `receipt-gap`. The uncovered interval is missing capture. Join the measurements to verified Afterhours handoff receipts to grade a set.
 
 ## Verification
 

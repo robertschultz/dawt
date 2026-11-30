@@ -375,3 +375,42 @@ test('meter windows never claim or release an existing browser route',()=>{
   assert.deepEqual(owner.tags(),['CWR2','CWPC','CWPC']);
   assert.equal(probes.length,1);
 });
+
+test('contiguous sequences do not hide a receipt gap under a still-fresh device witness',()=>{
+  const {rows,window,pcm,now,renew,status}=meterFixture();
+  window(0);
+  now(50);
+  renew();
+  status('device');
+  for(const at of [55,60,65,70,75,595,600,605,610,615]){
+    if(at===595){
+      now(590);
+      renew();
+    }
+    now(at);
+    pcm(1,4444,{frames:240,left:8192,right:8192});
+    if(at===595)status('device'); // Delayed response to a pre-boundary request.
+  }
+  assert.equal(rows.length,1);
+  for(const at of [620,625,630,635,640]){
+    now(at);
+    pcm(1,4444,{frames:240,left:8192,right:8192});
+  }
+  assert.equal(rows.length,2);
+  const resumed=rows[1];
+  assert.equal(resumed.segment,rows[0].segment+1);
+  assert.equal(resumed.segmentStartReason,'receipt-gap');
+  assert.equal(resumed.firstFrame,0);
+  assert.equal(resumed.firstReceiptMonotonicMs,595);
+  assert.equal(resumed.rmsDbfs,-12.04);
+  assert.equal(resumed.route,'unknown');
+  window(645);
+  assert.equal(rows[2].segment,resumed.segment);
+  assert.equal(rows[2].route,'unknown');
+  now(695);
+  renew();
+  status('device');
+  window(700);
+  assert.equal(rows[3].segment,resumed.segment);
+  assert.equal(rows[3].route,'device');
+});
