@@ -6,6 +6,9 @@
 /web/signal.cjs
 /web/dj.html
 /web/index.html
+/web/webgl/dist/
+/web/webgl/models/
+/web/webgl/local-models/
 node_modules/
 __pycache__/
 *.py[cod]

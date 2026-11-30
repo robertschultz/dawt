@@ -1,10 +1,10 @@
 # Hyphy Stage
 
-Hyphy Stage is the DJ audience experience starring Dot. This public checkout contains the Unreal booth, its Blender assets and a Pixel Streaming client. A separately maintained local WebGL version renders Dot, the record crates, lighting, and camera moves directly in the browser. Dot follows the beat and reacts as [Hyphy Engine](https://github.com/robertschultz/hyphy-engine) searches for records, builds the queue, and mixes in VirtualDJ.
+Hyphy Stage is the DJ audience experience starring Dot. The WebGL booth renders Dot, the record crates, lighting, and camera moves in the browser. The Unreal booth uses Pixel Streaming. Dot follows the beat and reacts as [Hyphy Engine](https://github.com/robertschultz/hyphy-engine) searches for records, builds the queue, and mixes in VirtualDJ.
 
 ## Quick start
 
-For this checkout, follow the [Unreal booth setup](docs/unreal-booth.md). For the separately installed WebGL checkout, open the running booth at `http://127.0.0.1:8181/dj`. Open **Booth controls** to search for records, edit the queue, or change the scene. **Talk to Dot** sends spoken requests to the engine. **DJ activity** shows what the engine is doing, and **Cinematic camera** follows the performance.
+Follow the [WebGL booth setup](docs/webgl-booth.md) to run the browser renderer, or the [Unreal booth setup](docs/unreal-booth.md) for Pixel Streaming. Open **Booth controls** to search for records, edit the queue, or change the scene. **Talk to Dot** sends spoken requests to the engine. **DJ activity** shows what the engine is doing, and **Cinematic camera** follows the performance.
 
 ## Verification
 

@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { crateSelectionTarget } from '../src/crate-records.mjs';
+import { upNext } from '../src/up-next.mjs';
+
+const tracks = ['One', 'Two', 'Three', 'Four', 'Five'].map((title, id) =>
+  ({ id: String(id), title, artist: 'Fixture Artist' }));
+const session = 'fixture-run';
+const startedAt = 120;
+
+function project({
+  current = 0, next, index = current, order = tracks, playing = true, active = true,
+  phase = 'playing', programPhase = phase, programSession = session,
+  sampledAtUnixMs = startedAt * 1000 + 500, ...status
+} = {}) {
+  return upNext({
+    currentId: tracks[current]?.id,
+    program: { session: programSession, current: tracks[current]?.id,
+      sessionPhase: programPhase, nextTrack: tracks[next], clock: { sampledAtUnixMs } },
+    queue: { id: session, active, order, index, phase, startedAt, ...status }, playing,
+  });
+}
+
+test('Up Next stays visible through three handoffs and only labels committed successors', () => {
+  const rows = [
+    project({ next: 1, order: tracks.slice(0, 2) }),
+    project({ current: 1, next: 1, index: 0, phase: 'mixing',
+      order: tracks.slice(0, 2), rolling: { status: 'searching' } }),
+    project({ current: 1, next: 2, order: tracks.slice(0, 2), stagedStatus: 'analyzing', staged: tracks }),
+    project({ current: 1, next: 2, order: tracks.slice(0, 2), stagedStatus: 'blocked', staged: tracks }),
+    project({ current: 1, order: tracks.slice(0, 2), stagedStatus: 'blocked', search: { status: 'reading' } }),
+    project({ current: 1, next: 2, order: tracks.slice(0, 3) }),
+    project({ current: 2, next: 3, order: tracks.slice(0, 4) }),
+    project({ current: 3, order: tracks.slice(0, 4) }),
+    project({ current: 3, next: 4 }),
+  ];
+  assert.ok(rows.every(row => row.visible));
+  assert.deepEqual(rows.map(row => row.label), [
+    'Two · Fixture Artist', 'Finding a track', 'Preparing the next track',
+    'Track preparation stalled', 'Finding a track', 'Three · Fixture Artist',
+    'Four · Fixture Artist', 'Awaiting next track', 'Five · Fixture Artist',
+  ]);
+  assert.deepEqual(rows.map(row => row.recordingId), ['1', '', '', '', '', '2', '3', '', '4']);
+  assert.deepEqual(rows.map(row => row.timingMatches), [true, false, false, false, false, true, true, false, true]);
+});
+
+test('a stale program snapshot cannot show a previous or alternate track', () => {
+  const previous = project({ current: 1, next: 2, index: 2 });
+  assert.equal(previous.visible, true);
+  assert.equal(previous.recordingId, '');
+  assert.equal(previous.timingMatches, false);
+
+  const alternate = project({ current: 2, next: 1 });
+  assert.equal(alternate.upcoming, tracks[3]);
+  assert.equal(alternate.timingMatches, false);
+
+  const sameTitle = project({ current: 2, next: 4, order: [...tracks.slice(0, 3), { ...tracks[3], title: tracks[4].title }] });
+  assert.equal(sameTitle.recordingId, '3');
+  assert.equal(sameTitle.timingMatches, false);
+});
+
+test('a successor can be shown during crossover without using the preceding mix countdown', () => {
+  const crossover = project({ current: 1, next: 2, index: 0, phase: 'mixing' });
+  assert.equal(crossover.upcoming, tracks[2]);
+  assert.equal(crossover.timingMatches, false);
+  assert.equal(project({ current: 1, next: 2, index: 0 }).recordingId, '');
+  assert.equal(project({ current: 1, next: 2, index: 0, phase: 'mixing', programPhase: 'playing' }).recordingId, '');
+  assert.equal(project({ current: 2, next: 3, index: 0, phase: 'mixing' }).recordingId, '');
+  assert.equal(project({ current: 1, next: 2, programPhase: 'mixing' }).timingMatches, false);
+});
+
+test('the record gesture ignores a previous or mismatched mix timer', () => {
+  const target = (display, mixing) => crateSelectionTarget(display.upcoming, {
+    mixing, transitionIn: display.timingMatches ? 12 : null,
+  });
+  assert.equal(target(project({ current: 1, next: 2, index: 0, phase: 'mixing' }), true), '');
+  assert.equal(target(project({ current: 1, next: 3 }), false), '');
+  assert.equal(target(project({ current: 1, next: 2 }), false), tracks[2].id);
+});
+
+test('restarting the same set cannot reuse the previous run’s countdown', () => {
+  const replay = project({ next: 1, startedAt: 130, stagedStatus: 'analyzing' });
+  assert.equal(replay.label, 'Awaiting next track');
+  assert.equal(replay.recordingId, '');
+  assert.equal(replay.timingMatches, false);
+  const current = project({ next: 1, startedAt: 130, sampledAtUnixMs: 130000 });
+  assert.equal(current.recordingId, '1');
+  assert.equal(current.timingMatches, true);
+  assert.equal(project({ next: 1, sampledAtUnixMs: null }).recordingId, '');
+  assert.equal(project({ next: 1, startedAt: null }).recordingId, '');
+});
+
+test('only a running, unheld blend can use a verified countdown', () => {
+  assert.equal(project({ next: 1, phase: 'mixing' }).timingMatches, true);
+  for (const phase of ['stopping', 'takeover', 'error']) {
+    assert.equal(project({ next: 1, phase }).timingMatches, false, phase);
+  }
+  const held = project({ next: 1, handoffHeld: true });
+  assert.equal(held.recordingId, '1');
+  assert.equal(held.timingMatches, false);
+});
+
+test('a stale session or inactive set cannot lend titles or preparation status', () => {
+  const previousRun = project({ next: 1, programSession: 'previous-run', stagedStatus: 'analyzing' });
+  assert.equal(previousRun.label, 'Awaiting next track');
+  assert.equal(previousRun.recordingId, '');
+  assert.equal(previousRun.timingMatches, false);
+  assert.equal(project({ next: 1, active: false, playing: false }).visible, false);
+  assert.equal(project({ next: 1, index: -1 }).recordingId, '');
+  assert.equal(project({ next: 1, order: tracks.slice(1) }).recordingId, '');
+  assert.equal(project({ next: 1, order: [tracks[0], tracks[0]] }).recordingId, '');
+});
+
+test('a held active queue can explain progress without inventing a track', () => {
+  const held = { order: tracks.slice(0, 1), rolling: { status: 'held' } };
+  assert.equal(project(held).label, 'Queue on hold');
+  assert.equal(project({ ...held, stagedStatus: 'blocked' }).label, 'Track preparation stalled');
+  assert.equal(project({ ...held, stagedStatus: 'ready' }).state, 'preparing');
+  assert.equal(project({ ...held, stagedStatus: 'needs-review' }).state, 'awaiting');
+});
+
+test('finished analysis does not mask a new search or hold', () => {
+  const tail = { order: tracks.slice(0, 1), analysis: { status: 'ready' } };
+  assert.equal(project({ ...tail, search: { status: 'reading' } }).state, 'searching');
+  assert.equal(project({ ...tail, rolling: { status: 'ranking' } }).state, 'searching');
+  assert.equal(project({ ...tail, rolling: { status: 'held' } }).state, 'held');
+  assert.equal(project({ ...tail, rolling: { status: 'preparing' } }).state, 'awaiting');
+  assert.equal(project({ ...tail, analysis: { status: 'blocked' } }).state, 'awaiting');
+});
