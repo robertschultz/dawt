@@ -217,6 +217,29 @@ test('Talk delegates a fresh play request and immediate stop to Hyphy Engine, th
   ]);
 });
 
+test('Talk polls the same pending transport command until its actual result', async () => {
+  const sessionId = 'talk-session';
+  const messageId = 'transition-request';
+  const check = { action: 'progress', messageId, sessionId };
+  agent = { status: 'ready', message: 'Control accepted; the engine is checking it.',
+    copilotControl: { id: messageId, status: 'pending', message: 'Control accepted; the engine is checking it.' } };
+  const started = await adapter.voice({ ...check, action: 'delegate', text: 'transition now' });
+  assert.equal(started.working, true);
+  assert.match(started.message, /engine is checking/);
+  assert.deepEqual(await adapter.voice(check), started);
+
+  agent = { ...agent, status: 'searching', message: 'Looking for more tracks.',
+    copilotControl: { id: messageId, status: 'confirmed', message: 'The next track enters in about 4 seconds.' } };
+  const finished = await adapter.voice(check);
+  assert.equal(finished.working, false);
+  assert.equal(finished.message, 'The next track enters in about 4 seconds.');
+
+  agent = { status: 'ready', message: 'Ready', messages: [{ id: messageId + '-reply', text: finished.message }],
+    copilotControl: { id: 'another-request', status: 'pending', message: 'Checking a different action.' } };
+  assert.equal((await adapter.voice(check)).message, finished.message);
+  assert.equal((await adapter.voice(check)).working, false);
+});
+
 test('the booth distinguishes a staged record from the committed Up Next across handoff', async () => {
   Object.assign(session, { active: true, phase: 'mixing', index: 0,
     activeHandoff: { to: ids[1] }, queuedUpdate: { status: 'analyzing', tracks: records.slice(0, 3) },
