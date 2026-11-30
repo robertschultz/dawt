@@ -4,14 +4,18 @@ Hyphy Stage is the DJ audience experience starring Dot. The WebGL booth renders 
 
 ## Quick start
 
-Follow the [WebGL booth setup](docs/webgl-booth.md) to run the browser renderer, or the [Unreal booth setup](docs/unreal-booth.md) for Pixel Streaming. Open **Booth controls** to search for records, edit the queue, or change the scene. **Talk to Dot** sends spoken requests to the engine. **DJ activity** shows what the engine is doing, and **Cinematic camera** follows the performance.
+Follow the [WebGL booth setup](docs/webgl-booth.md) once to build the public models and browser app. Then run `python3 scripts/launch.py` and open [Hyphy Stage](http://127.0.0.1:8181/dj).
+
+Open **Booth controls** to change the scene, search for records, or edit the queue. **DJ activity** shows what the engine is doing, **Talk to Dot** sends spoken requests, and **Cinematic camera** follows the performance.
+
+For Pixel Streaming, run `python3 scripts/launch.py --unreal` after following the [Unreal booth setup](docs/unreal-booth.md).
 
 ## Verification
 
-For the public checkout, follow the [playback verification guide](docs/playback-verification.md) to run the fixture suite and build the Unreal client.
+CI builds and tests both booths. See the [WebGL verification steps](docs/webgl-booth.md#verification) and [Unreal playback verification guide](docs/playback-verification.md).
 
 [Blender assets](assets/) · [Third-party notices for the Unreal booth](web/epic-license.md) · [Voice client license](web/src/afterhours-license.md)
 
 ## Connecting the engine
 
-Set `HYPHY_STAGE_ENGINE` to a local Hyphy Engine checkout and `HYPHY_STAGE_ENGINE_PORT` to its loopback port (default 8765). Existing `DOT_AFTERHOURS_ENGINE` and `DOT_AFTERHOURS_PORT` settings and older engine services are supported. Dot’s Unreal project name and asset paths are stable across this rename. The macOS capture helper keeps its existing bundle identifier and the launcher reuses the existing data directory.
+Start a local [Hyphy Engine](https://github.com/robertschultz/hyphy-engine) for music and Talk. The WebGL booth connects on port 8765 by default. Set `HYPHY_STAGE_ENGINE_PORT` if your engine uses another port.

@@ -24,7 +24,7 @@ Run `./setup`, `.venv/bin/python scripts/test-python.py`, and `npm test` from a 
 
 ## Live scenarios
 
-Start the booth with `python3 scripts/launch.py --dj` and enable **Hear stream**. Verify that VirtualDJ is routed to an available output and that both decks are paused before starting a new test. Confirm actual playback by checking for an advancing native playhead and a nonzero music level in the browser through at least one section with no speech.
+Start the booth with `python3 scripts/launch.py --unreal --dj` and enable **Hear stream**. Verify that VirtualDJ is routed to an available output and that both decks are paused before starting a new test. Confirm actual playback by checking for an advancing native playhead and a nonzero music level in the browser through at least one section with no speech.
 
 | Scenario | Pass criteria |
 | --- | --- |

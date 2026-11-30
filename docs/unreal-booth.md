@@ -12,14 +12,15 @@ On macOS, install Unreal Engine 5.8, Xcode, Node.js 24, and Python 3. Open
 ```sh
 npm --prefix web/src ci
 npm --prefix web/src run build
-python3 scripts/launch.py
+python3 scripts/launch.py --unreal
 ```
 
 [Open the standalone stage](http://127.0.0.1:8170/) to preview Dot and cue moves.
-For music, run `python3 scripts/launch.py --dj` and [open the DJ booth](http://127.0.0.1:8170/dj).
+For music, run `python3 scripts/launch.py --unreal --dj` and [open the DJ booth](http://127.0.0.1:8170/dj).
 The booth uses VirtualDJ and a local [Hyphy Engine](https://github.com/robertschultz/hyphy-engine)
 service. Set `HYPHY_STAGE_ENGINE` to your engine checkout if it’s not
-already running. Choose **Hear stream** for music in the browser.
+already running. Choose **Hear stream** for music in the browser. Existing
+`DOT_AFTERHOURS_ENGINE` and `DOT_AFTERHOURS_PORT` settings are supported.
 
 ## Booth controls
 
@@ -35,6 +36,6 @@ already running. Choose **Hear stream** for music in the browser.
 - [`assets/`](../assets/) — Blender scenes, FBX meshes, and material palettes.
 - [`scripts/`](../scripts/) — launch, import, and macOS audio tools.
 
-Run `python3 scripts/launch.py --stop` to stop the local preview. Launcher logs and PID files are in `unreal/Saved/DotSession/`. A separately running Hyphy Engine uses its own data directory.
+Run `python3 scripts/launch.py --unreal --stop` to stop the local preview. Launcher logs and PID files are in `unreal/Saved/DotSession/`. A separately running Hyphy Engine uses its own data directory. Existing `--dj` and `--stop` commands also select Unreal.
 
 See [playback verification](playback-verification.md) for this booth’s automated and live checks.
