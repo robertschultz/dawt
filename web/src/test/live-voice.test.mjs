@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { LiveVoiceClient } from '../afterhours/live-voice.js';
+
+function talk(t, operatorSpeaking) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const requests = [];
+  const sent = [];
+  const client = new LiveVoiceClient({ operatorSpeaking, onDelegate: request => requests.push(request) });
+  client.channel = { readyState: 'open', send: event => sent.push(JSON.parse(event)) };
+  client.sessionId = 'voice-fixture';
+  client.event({ type: 'session.started' });
+  const fragment = (delta, start_ms, end_ms, event_id) =>
+    client.event({ type: 'session.input_transcript.delta', delta, start_ms, end_ms, event_id });
+  const delegate = (id, offset_ms) => client.event({
+    type: 'session.delegation.created', delegation: { id, target: 'client' }, offset_ms,
+  });
+  return { client, requests, sent, fragment, delegate, wait: ms => t.mock.timers.tick(ms) };
+}
+
+test('a complete spoken opener reaches the Engine without a model delegation', t => {
+  let speaking = true;
+  const { requests, fragment, wait } = talk(t, () => speaking);
+  fragment(' Play', 200, 380);
+  wait(100);
+  fragment(' Daft Punk', 380, 920);
+  wait(800);
+  fragment(', please', 920, 1150);
+  wait(950);
+  assert.deepEqual(requests, []);
+  speaking = false;
+  wait(950);
+  assert.deepEqual(requests.map(({ id, text, sessionId }) => [id, text, sessionId]), [
+    [null, 'Play Daft Punk, please', 'voice-fixture'],
+  ]);
+});
+
+test('early and late model delegations leave exactly one Engine request per spoken turn', async t => {
+  const { client, requests, sent, fragment, delegate, wait } = talk(t);
+  fragment('Could you play Honey Dijon?', 200, 1200, 'first');
+  delegate('early', 1250);
+  wait(720);
+  assert.deepEqual(requests.map(({ id, text }) => [id, text]), [['early', 'Could you play Honey Dijon?']]);
+
+  const inFlight = Promise.withResolvers();
+  client.onDelegate = request => {
+    requests.push(request);
+    return inFlight.promise;
+  };
+  fragment('Play Frankie Knuckles', 2500, 3350, 'second');
+  wait(950);
+  delegate('while-pending', 3400);
+  fragment('Play Frankie Knuckles', 2500, 3350, 'same-audio-different-event');
+  wait(1050);
+  inFlight.resolve();
+  await inFlight.promise;
+  delegate('after-receipt', 3450);
+  wait(1050);
+  assert.deepEqual(requests.map(({ id, text }) => [id, text]), [
+    ['early', 'Could you play Honey Dijon?'], [null, 'Play Frankie Knuckles'],
+  ]);
+  for (const id of ['while-pending', 'after-receipt']) {
+    assert.ok(sent.some(event => event.type === 'session.commentary.append' && event.delegation_id === id));
+  }
+});
+
+test('ordinary conversation, partial names and conditional instructions still wait for the model', t => {
+  const { requests, fragment, delegate, wait } = talk(t);
+  for (const [i, utterance] of [
+    'What are you playing?', 'Play Daft Punk?', 'Do not play Daft Punk', 'Play something by',
+    '“Play Daft Punk” is an example.', 'Play “Daft Punk” as a joke', 'Play the voice memo',
+    'Play Daft Punk for five minutes', 'Play only Daft Punk', 'Play one track by Daft Punk',
+    'Play the entire album by Daft Punk', 'Play Daft Punk. Actually, scratch that.',
+    'Play Daft Punk, or maybe wait', 'Play Daft Punk, I changed my mind',
+    'Play Daft Punk for a couple minutes', 'Play Daft Punk. What’s on next?',
+    'Play Daft Punk after this track',
+  ].entries()) {
+    fragment(utterance, i * 2500, i * 2500 + 1000);
+    wait(1500);
+    assert.deepEqual(requests, []);
+  }
+  delegate('ask-engine');
+  wait(720);
+  assert.equal(requests[0].text, 'Play Daft Punk after this track');
+});
+
+test('rapid, overlapping and untimed input is ineligible for transcript fallback', t => {
+  const { requests, fragment, wait } = talk(t);
+  fragment('Play Daft Punk', 100, 800);
+  wait(100);
+  fragment('Play Daft Punk', 1050, 1800);
+  wait(1400);
+  fragment('Play', 3000, 3500);
+  fragment(' Daft Punk', 3400, 4000);
+  wait(1400);
+  fragment('Play Daft Punk');
+  wait(1400);
+  assert.deepEqual(requests, []);
+});
+
+test('a late model delegation cannot consume speech that started after it', t => {
+  const { requests, fragment, delegate, wait } = talk(t);
+  fragment('Play Daft Punk', 100, 800);
+  wait(950);
+  fragment('What is coming up?', 1800, 2550);
+  delegate('old-model-turn', 850);
+  wait(1400);
+  assert.deepEqual(requests.map(({id,text})=>[id,text]), [[null,'Play Daft Punk']]);
+  delegate('new-model-turn', 2600);
+  wait(720);
+  assert.deepEqual(requests.map(({id,text})=>[id,text]), [
+    [null,'Play Daft Punk'], ['new-model-turn','What is coming up?'],
+  ]);
+});
+
+test('the operator can still request a transition or stop without a model delegation', t => {
+  const { requests, fragment, wait } = talk(t);
+  fragment('Transition next, please.', 0, 1100);
+  wait(720);
+  fragment('Stop the music, please.', 2500, 3300);
+  wait(720);
+  assert.deepEqual(requests.map(({ text }) => text), ['transition now', 'stop the music']);
+});
+
+test('Stop and Next tolerate timing variations within their transcript fragments', t => {
+  const { requests, fragment, wait } = talk(t);
+  fragment('Stop', 100, 400);
+  fragment(' the music', 390, 800);
+  wait(720);
+  fragment('Stop', 1700, 2000);
+  fragment(' the music', 2130, 2500);
+  wait(720);
+  fragment('Transition');
+  fragment(' next, please.');
+  wait(720);
+  assert.deepEqual(requests.map(({ text }) => text), [
+    'stop the music', 'stop the music', 'transition now',
+  ]);
+});
+
+test('a punctuation revision of consumed speech cannot trigger a late model request', t => {
+  const { requests, fragment, delegate, wait } = talk(t);
+  fragment('Play Daft Punk', 100, 800, 'original');
+  wait(950);
+  fragment('Play Daft Punk.', 100, 800, 'punctuation-revision');
+  delegate('old-model', 850);
+  wait(1050);
+  assert.deepEqual(requests.map(({ id, text }) => [id, text]), [[null, 'Play Daft Punk']]);
+
+  fragment('What is coming up?', 1800, 2550, 'new-speech');
+  delegate('new-model', 2600);
+  wait(720);
+  assert.deepEqual(requests.map(({ id, text }) => [id, text]), [
+    [null, 'Play Daft Punk'], ['new-model', 'What is coming up?'],
+  ]);
+});
+
+test('hanging up cancels queued speech and reconnecting accepts only the new channel', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let sessions = 0;
+  const channels = [];
+  const requests = [];
+  const onChannel = (channel, type, properties = {}) => channel.dispatchEvent(
+    new MessageEvent('message', { data: JSON.stringify({ type, ...properties }) }),
+  );
+  class Peer extends EventTarget {
+    iceGatheringState = 'complete';
+    addTrack() {}
+    async createOffer() { return { sdp: 'fixture' }; }
+    async setLocalDescription(offer) { this.localDescription = offer; }
+    createDataChannel() {
+      this.channel = Object.assign(new EventTarget(), { readyState: 'open', send() {}, close() {} });
+      channels.push(this.channel);
+      return this.channel;
+    }
+    async setRemoteDescription() { onChannel(this.channel, 'session.started'); }
+    close() {}
+  }
+  const client = new LiveVoiceClient({
+    Peer,
+    mediaDevices: { async getUserMedia() { return { getAudioTracks: () => [], getTracks: () => [] }; } },
+    onDelegate: request => requests.push(request),
+    async request(_, input) {
+      if (input.action === 'start') {
+        return {
+          session: { id: 'fixture-' + ++sessions }, expiresAt: Date.now() / 1000 + 60, transport: { sdp: 'fixture' },
+        };
+      }
+      return {};
+    },
+  });
+  await client.start('dot');
+  const [old] = channels;
+  onChannel(old, 'session.input_transcript.delta', { delta: 'Play Daft Punk', event_id: 'speech', start_ms: 100, end_ms: 800 });
+  client.end();
+  t.mock.timers.tick(950);
+  onChannel(old, 'session.closed');
+  await client.start('dot');
+  onChannel(old, 'session.input_transcript.delta', { delta: 'Play the old request' });
+  onChannel(channels[1], 'session.input_transcript.delta', { delta: 'Play Kerri Chandler', event_id: 'speech', start_ms: 100, end_ms: 800 });
+  t.mock.timers.tick(950);
+  assert.deepEqual(requests.map(({ text, sessionId }) => [text, sessionId]), [
+    ['Play Kerri Chandler', 'fixture-2'],
+  ]);
+  client.cleanup();
+});

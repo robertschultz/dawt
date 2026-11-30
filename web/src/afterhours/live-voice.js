@@ -3,7 +3,7 @@ const boundedContext=content=>new TextDecoder().decode(new TextEncoder().encode(
 // A complete, explicit transport request can go straight to Hyphy Engine even
 // when GPT-Live does not create a delegation for it.
 function transportWords(text){
-  return String(text||'').toLowerCase().trim()
+  return String(text||'').toLowerCase().replaceAll('’',"'").trim()
     .replace(/^(?:hey\s+)?dot[, ]+/,'')
     .replace(/^(?:can|could|would|will) you (?:please )?/,'')
     .replace(/^please /,'').replace(/[.!?]+$/,'')
@@ -14,11 +14,26 @@ export function explicitStop(text){
   return /^(?:stop|pause)(?: (?:playing|it|this|playback|the (?:set|track|music)|music))?$/.test(words)
     || /^(?:hold the music|cancel playback|cancel start)$/.test(words);
 }
-function directTransport(text){
-  if(explicitStop(text))return 'stop the music';
+const timed=({startMs,endMs})=>Number.isFinite(startMs)&&Number.isFinite(endMs)&&startMs>=0&&endMs>startMs;
+const nameWord=String.raw`\p{Lu}[\p{L}\p{M}\p{N}'’-]*`;
+const namedPlay=new RegExp(String.raw`^(?:(?:[Cc]an|[Cc]ould|[Ww]ould) you )?(?:[Pp]lease )?(?:[Pp]lay|[Ss]tart playing) (${nameWord}(?: ${nameWord}){0,2})(?:, please)?\.?$`,'u');
+
+function directTransport(text,parts,previousEndMs){
+  if(explicitStop(text))return {text:'stop the music'};
   const words=transportWords(text);
   if(/^(?:mix|transition) (?:right )?now$/.test(words) ||
-     /^(?:next(?: track| song)?|play next|(?:play|go to|skip to) the next (?:track|song)|bring in the next track|mix (?:it in|into the next track)|transition(?: to| into) the next track)$/.test(words))return 'transition now';
+     /^(?:next(?: track| song)?|play next|(?:play|go to|skip to) the next (?:track|song)|bring in the next track|mix (?:it in|into the next track)|transition(?: next|(?: to| into) the next track))$/.test(words))return {text:'transition now'};
+  // Deltas carry time ranges, but the protocol does not identify completed
+  // turns. Only a short, contiguous span can qualify for a new play request.
+  if(!parts.every((part,index)=>{
+    if(!timed(part)||part.startMs<previousEndMs)return false;
+    const prev=parts[index-1];
+    return !prev||(part.startMs>=prev.endMs&&part.startMs-prev.endMs<=120);
+  }))return null;
+  const subject=namedPlay.exec(text)?.[1];
+  if(subject&&!/\b(?:play|start|stop|pause|skip|mix|transition)\b/i.test(subject)){
+    return {text, settleMs:950};
+  }
   return null;
 }
 export class LiveVoiceClient {
@@ -26,7 +41,8 @@ export class LiveVoiceClient {
                mediaDevices=globalThis.navigator?.mediaDevices,Peer=globalThis.RTCPeerConnection,
                audio=typeof Audio==='function'?new Audio():null}={}){
     Object.assign(this,{request,onState,onTranscript,onDelegate,operatorSpeaking,mediaDevices,Peer,audio});
-    this.phase='idle';this.generation=0;this.input=[];this.pendingInput=[];this.latestContext='';this.seen=new Set();this.delegations=new Set();
+    this.phase='idle';this.generation=0;this.input=[];this.pendingInput=[];this.routedThroughMs=-Infinity;
+    this.latestContext='';this.seen=new Set();this.delegations=new Set();this.inputSpans=new Set();
     if(audio){audio.autoplay=true;audio.setAttribute('playsinline','');}
   }
   state(phase,detail=''){this.phase=phase;this.onState({phase,detail,sessionId:this.sessionId,expiresAt:this.expiresAt});}
@@ -38,7 +54,8 @@ export class LiveVoiceClient {
   async start(performer,deviceId=''){
     if(this.startPending||!['idle','error','closed'].includes(this.phase))return;
     this.startPending=true;this.sessionId=null;this.expiresAt=null;this.startedAt=null;this.maxSeconds=1800;this.isMuted=false;this.endDetail='';
-    const generation=++this.generation;this.finalized=false;this.ready=false;this.input=[];this.pendingInput=[];this.latestContext='';this.seen.clear();this.delegations.clear();this.waitingDelegation=null;
+    const generation=++this.generation;this.finalized=false;this.ready=false;this.input=[];this.pendingInput=[];this.routedThroughMs=-Infinity;
+    this.latestContext='';this.seen.clear();this.delegations.clear();this.inputSpans.clear();this.waitingDelegation=null;
     this.state('connecting','Requesting microphone…');
     try{
       if(!this.mediaDevices?.getUserMedia||!this.Peer)throw Error('Voice needs a browser with microphone access on localhost or HTTPS.');
@@ -100,6 +117,12 @@ export class LiveVoiceClient {
       const role=event.type.includes('input_transcript')?'user':'assistant';
       const fragment={role,text:event.delta,startMs:event.start_ms,endMs:event.end_ms};
       if(role==='user'){
+        if(timed(fragment)){
+          if(fragment.endMs<=this.routedThroughMs)return;
+          const span=JSON.stringify([fragment.startMs,fragment.endMs,fragment.text]);
+          if(this.inputSpans.has(span))return;
+          this.inputSpans.add(span);
+        }
         this.input.push(fragment);this.input=this.input.slice(-160);
         const previous=this.pendingInput.at(-1);
         if(previous&&fragment.startMs-previous.endMs>950)this.pendingInput=[];
@@ -129,8 +152,10 @@ export class LiveVoiceClient {
   scheduleDelegation(){
     clearTimeout(this.dispatchTimer);
     const text=this.pendingInput.map(part=>part.text).join('').trim();
-    if(!this.waitingDelegation&&!directTransport(text))return;
-    this.dispatchTimer=setTimeout(()=>this.flushDelegation(),text?720:1050);
+    const transport=directTransport(text,this.pendingInput,this.routedThroughMs);
+    if(!this.waitingDelegation&&!transport)return;
+    const delay=this.waitingDelegation?(text?720:1050):transport.settleMs??720;
+    this.dispatchTimer=setTimeout(()=>this.flushDelegation(),delay);
   }
   flushDelegation(){
     clearTimeout(this.dispatchTimer);
@@ -138,16 +163,27 @@ export class LiveVoiceClient {
     if(this.operatorSpeaking()){this.scheduleDelegation();return;}
     const waiting=this.waitingDelegation;
     const text=this.pendingInput.map(part=>part.text).join('').trim();
-    const transport=directTransport(text);
+    const transport=directTransport(text,this.pendingInput,this.routedThroughMs);
     this.waitingDelegation=null;
+    if(waiting&&this.pendingInput.length){
+      // A creation offset can disprove the association, but cannot identify a
+      // turn. Preserve newer text for its own model event or direct fallback.
+      const precedesSpeech=this.pendingInput.some(part=>timed(part)&&part.startMs>waiting.offsetMs);
+      if(precedesSpeech||(!Number.isFinite(waiting.offsetMs)&&Number.isFinite(this.routedThroughMs))){
+        this.result('Wait for a delegation for the newer operator speech.',waiting.id);
+        if(transport)this.scheduleDelegation();
+        return;
+      }
+    }
     if(!waiting&&!transport)return;
     if(!text){
       this.result('No new operator direction. Do not restart discovery. Wait for the backend or new speech. '+this.latestContext,waiting.id);
       return;
     }
+    for(const part of this.pendingInput)if(timed(part))this.routedThroughMs=Math.max(this.routedThroughMs,part.endMs);
     this.pendingInput=[];
     this.onDelegate({id:waiting?.id??null,offsetMs:waiting?.offsetMs,
-      text:transport||text,sessionId:this.sessionId});
+      text:transport?.text||text,sessionId:this.sessionId});
   }
   context(content){this.latestContext=boundedContext(content);this.send({type:'session.thinking.append',delegation_id:null,content:this.latestContext});}
   result(content,delegationId=null){this.send({type:'session.commentary.append',delegation_id:delegationId,content:boundedContext(content)});}
