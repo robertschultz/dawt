@@ -188,6 +188,21 @@ test('crate, mix, takeover and stop preserve exact native action routing', async
   ]);
 });
 
+test('a settled Talk receipt outranks unrelated preparation on its own request', async () => {
+  const sessionId = 'talk-session';
+  const messageId = 'fresh-request';
+  const delegate = { action: 'delegate', text: 'Start a fresh set', messageId, sessionId };
+  const progress = { action: 'progress', messageId, sessionId };
+  const message = 'Finish cleanup on spare deck 3.';
+  agent = { status: 'held', evaluating: true, preparation: { id: 'another-operation' },
+    playbackRequest: { id: messageId, status: 'failed', message } };
+  const expected = { message, working: false, phase: 'held', freshStart: false };
+  assert.deepEqual(await adapter.voice(delegate), expected);
+  assert.deepEqual(await adapter.voice(progress), expected);
+  agent.playbackRequest.id = 'another-request';
+  assert.equal((await adapter.voice(progress)).working, true);
+});
+
 test('Talk delegates a fresh play request and immediate stop to Hyphy Engine, then releases the peer', async () => {
   assert.equal((await adapter.voice({ action: 'status' })).voice, 'gleam');
   await assert.rejects(adapter.voice({ action: 'start' }), /Start Talk from the booth/);
