@@ -97,7 +97,9 @@ function approaching(mixing, seconds) {
   return mixing === true || Number.isFinite(seconds) && seconds >= 0 && seconds < 8;
 }
 
-function choose(random, history, style, energy, bpm, gentle, allowSpins, preferences, avoid) {
+function choose(random, history, style, energy, bpm, gentle, allowSpins, preferences, avoid, index) {
+  const tempo = Number.isFinite(bpm) ? clamp((bpm-115)/40,-1,1) : 0;
+  const castEffort = [null,.3,.72][index%3];
   const available = DANCE_MOVES.filter(name =>
     !history.includes(name) && !(moves[name].turns && (!allowSpins || gentle)));
   const ensemble = available.filter(name => !avoid?.has(name));
@@ -109,7 +111,12 @@ function choose(random, history, style, energy, bpm, gentle, allowSpins, prefere
     let weight = (move.styles.includes(style) ? 3.6 : 1) *
       (1.2 - .85 * Math.abs(move.effort - energy)) *
       Math.exp(Number.isFinite(preferred) ? clamp(preferred,-1.5,1.5) : 0);
-    if (move.turns && bpm > 146) weight *= .62;
+    if (tempo < 0) weight *= 1 - .55*tempo*(1-move.effort);
+    else {
+      const quick = move.beats === 2 && move.effort > .4;
+      weight *= 1 - .48*tempo*(quick ? 1 : move.turns ? .8 : .22);
+    }
+    if (Number.isFinite(castEffort)) weight *= 1.25-.55*Math.abs(move.effort-castEffort);
     if (gentle) weight *= 1 - .85 * move.effort;
     total += weight;
     choices.push([name,total]);
@@ -139,12 +146,14 @@ function writeSpin(pose, move, beat, direction, phrase) {
   const remaining = turn - completed;
   const lift = Math.sin(Math.PI * fraction);
   const rebound = Math.sin(Math.PI * remaining) ** 2;
+  const groove = Math.max(ease((move.from-beat)/.65),ease((beat-move.to)/.65));
+  const beatLift = Math.sin(Math.PI * (beat%1)) ** 2;
   pose.x = move.travel * lift;
-  pose.y = .1 * lift + .19 * rebound;
+  pose.y = .1 * lift + .19 * rebound + .072*groove*beatLift;
   pose.z = -.13 * lift;
-  pose.pitch = -.15 * lift;
+  pose.pitch = -.15 * lift - .046*groove*Math.sin(TAU*beat);
   pose.yaw = direction * TAU * (completed + ease(remaining));
-  pose.roll = -.22 * lift + .078 * rebound;
+  pose.roll = -.22 * lift + .078 * rebound + .048*groove*Math.sin(Math.PI*beat);
   pose.spinPhrase = phrase;
 }
 
@@ -180,7 +189,7 @@ export function createChoreography({index = 0, random = Math.random} = {}) {
       // Join a running track at the next downbeat. A resumed tab must never
       // try to catch up on turns that happened before its first visible pose.
       start = !first && beat - end < 4 ? end : beat - bar < .04 ? bar : bar + 4;
-      current = choose(random,history,feel(genre),effort,bpm,gentle,allowSpins,preferences,avoid);
+      current = choose(random,history,feel(genre),effort,bpm,gentle,allowSpins,preferences,avoid,index);
       history.unshift(current);
       if (history.length > 3) history.pop();
       const duration = random() < .65 ? 16 : effort < .55 ? 32 : 24;

@@ -55,6 +55,23 @@ test('phrases change on downbeats, favor style, and avoid the last three choices
   assert.ok(count('Funky House') > 1.55 * count('Jazz'));
 });
 
+test('tempo changes the choice balance without shifting the beat grid', () => {
+  const tight = new Set(['shimmy','jack','heel-toe']);
+  function count(bpm) {
+    const dance = createChoreography({random:randomSequence(720)});
+    let previous, tightPhrases = 0;
+    for (let beat=0;beat<15000;beat+=.5) {
+      const {move} = dance(beat,{...house,bpm});
+      if (move === previous) continue;
+      assert.equal(beat%4,0);
+      if (tight.has(move)) tightPhrases++;
+      previous = move;
+    }
+    return tightPhrases;
+  }
+  assert.ok(count(120) > count(158));
+});
+
 test('cast shares the beat without matching choices and stays within its workspace', () => {
   const movers = Array.from({length:3},(_,index) => createChoreography({index,random:() => .2}));
   let occupied = new Set();
@@ -88,6 +105,10 @@ test('fast chaines complete three turns in one direction and damp without revers
     }
     assert.equal(final,direction*3*TAU);
     assert.ok(Math.abs(displayed-final)<.001);
+    const landed = {...dance(7,options)};
+    const groove = {...dance(7.5,options)};
+    assert.equal(landed.yaw,groove.yaw);
+    assert.ok(groove.y > landed.y+.03);
   }
 });
 
