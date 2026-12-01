@@ -90,17 +90,6 @@ export function voiceWorkPhase(native, requestPhase, activeRequest) {
   return requestPhase;
 }
 
-export function waitingVoiceCue(phase, elapsed, quiet, sinceCue, count) {
-  if (!['searching','preparing','starting'].includes(phase) || quiet < 2600) return '';
-  if (count === 0 && elapsed >= 3200) {
-    return 'Give one soft, natural spoken hesitation like “Hmm…” followed by a few words if useful.';
-  }
-  if (count === 1 && elapsed >= 15000 && sinceCue >= 12000) {
-    return 'Give a brief, different spoken update in a relaxed voice. Vary the wording and skip another “hmm.”';
-  }
-  return '';
-}
-
 export function sceneContext(frame) {
   if (!frame) return 'Hyphy Stage telemetry is unavailable. The current visual pose is unknown.';
   const roster = ['Dot','Bear','Fox'].filter((_,index)=>frame.lineup & (1<<index)).join(', ');
@@ -200,9 +189,6 @@ export function bindDotVoice({button,mute,notice,label,hear,onReady=()=>{},onEng
     const messageId=crypto.randomUUID();
     requests.add(messageId);
     let previous='';
-    let cueCount=0;
-    let lastCue=-Infinity;
-    const began=performance.now();
     try{
       let result=await action({action:'delegate',text,messageId,sessionId});
       const awaitingStop=result.stopStatus==='pending';
@@ -214,18 +200,6 @@ export function bindDotVoice({button,mute,notice,label,hear,onReady=()=>{},onEng
         if(result.message&&result.message!==previous){
           session.context(result.message);
           previous=result.message;
-        }
-        const now=performance.now();
-        if(requests.size===1&&result.message&&['listening','muted'].includes(status)
-          &&session.audio?.srcObject&&!session.audio.paused&&!session.audio.muted){
-          const quiet=now-Math.max(lastMic,lastUser,lastDot,lastVoiceSignal);
-          const cue=waitingVoiceCue(voiceWorkPhase(observedBooth,workPhase,true),now-began,quiet,now-lastCue,cueCount);
-          if(cue){
-            session.result(cue+' Only say it if the operator is still quiet and this request is still pending. '
-              +'Keep the original delegation open. Confirmed Hyphy Engine status: '+result.message.slice(0,180));
-            lastCue=now;
-            cueCount++;
-          }
         }
         await new Promise(resolve=>setTimeout(resolve,850));
         if(session.sessionId!==sessionId||!session.ready)return;

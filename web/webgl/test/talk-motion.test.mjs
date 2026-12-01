@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSpinMotion, createTalkMotion, dampAngle } from '../src/talk-motion.mjs';
-import { voiceWorkPhase, waitingVoiceCue } from '../src/dj-voice.js';
+import { bindDotVoice, voiceWorkPhase } from '../src/dj-voice.js';
+import { LiveVoiceClient } from '../../src/afterhours/live-voice.js';
 
 const frame = 1 / 60;
 const perform = (motion, request, count) => {
@@ -68,5 +69,56 @@ test('a double turn keeps its winding across a skipped frame and a backward beat
 
 test('an active Stop does not borrow the background search or mixing phase', () => {
   assert.equal(voiceWorkPhase({phase:'mixing', search:{status:'searching'}},'stopping',true),'stopping');
-  assert.equal(waitingVoiceCue('stopping',4500,3300,6000,0),'');
+});
+
+
+test('a set request shares silent progress and sends one final receipt', async t => {
+  let now=0;
+  let reads=0;
+  let ready;
+  let received;
+  const messages=[];
+  const listening=new Promise(resolve=>{ready=resolve;});
+  const finalReceipt=new Promise(resolve=>{received=resolve;});
+  const finished={message:'Opening track is playing.',working:false,freshStart:true};
+  t.mock.method(performance,'now',()=>now);
+  t.mock.method(globalThis,'setTimeout',(run,ms)=>{
+    now+=ms;
+    queueMicrotask(run);
+  });
+  t.mock.method(globalThis,'fetch',async (_,options)=>{
+    const {action}=JSON.parse(options.body);
+    if(action==='status')return Response.json({configured:true,model:'gpt-live-1.1'});
+    if(action==='delegate')return Response.json({message:'Checking the crate.',phase:'searching',working:true});
+    assert.equal(action,'progress');
+    return Response.json(++reads<20
+      ? {message:'Checking the first track.',phase:'preparing',working:true,freshStart:reads>10}
+      : finished);
+  });
+  t.mock.method(LiveVoiceClient.prototype,'start',async function(){
+    this.ready=true;
+    this.sessionId='test-voice';
+    this.audio={srcObject:{},paused:false,muted:false};
+    this.state('listening');
+    ready(this);
+  });
+  t.mock.method(LiveVoiceClient.prototype,'send',event=>{
+    messages.push(event);
+    if(event.type==='session.commentary.append'&&event.delegation_id==='set-request')received();
+    return true;
+  });
+  globalThis.addEventListener=()=>{};
+  t.after(()=>{delete globalThis.addEventListener;});
+  const button = new EventTarget();
+  button.setAttribute=()=>{};
+  bindDotVoice({button,mute:{addEventListener(){},setAttribute(){}},notice:{},label:{},hear:new EventTarget()});
+  button.dispatchEvent(new Event('click'));
+  const voice=await listening;
+  voice.onDelegate({id:'set-request',text:'Put together a dance set.',sessionId:'test-voice'});
+  await finalReceipt;
+  assert.deepEqual(messages,[
+    {type:'session.thinking.append',delegation_id:null,content:'Checking the crate.'},
+    {type:'session.thinking.append',delegation_id:null,content:'Checking the first track.'},
+    {type:'session.commentary.append',delegation_id:'set-request',content:finished.message}
+  ]);
 });
