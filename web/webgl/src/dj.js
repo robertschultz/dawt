@@ -383,7 +383,7 @@ function liveFrame() {
     trackProgress,trackDuration,trackElapsed,transitionIn,trackPaused,recordingPlaying,transportPaused:paused,
     currentRecord:valid?p.current||'':'',currentGenre:valid?current?.genre||'':'',
     recordFinished,
-    beat,bpm,playing,energy:playing?current?.energy||.45:0,bass:0,level:0,deck,fader,
+    beat,bpm,playing,energy:playing?(Number.isFinite(current?.energy)?current.energy:.45):0,bass:0,level:0,deck,fader,
     incoming:1-deck,progress:0,mixing:p?.sessionPhase==='mixing',
     deckA:t?.decks?.[0]?.playing?1:0,deckB:t?.decks?.[1]?.playing?1:0,
     titles:[t?.decks?.[0]?.title||(!deck?current?.title:null),t?.decks?.[1]?.title||(deck?current?.title:null)]};

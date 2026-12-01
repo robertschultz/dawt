@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createChoreography, DANCE_MOVES } from '../src/choreography.mjs';
+import { createDanceClock } from '../src/dance-clock.mjs';
+import { createSpinMotion } from '../src/talk-motion.mjs';
+
+const TAU = 2 * Math.PI;
+const house = {playing:true,genre:'House',bpm:124,energy:.65,level:0};
+const excludeOtherMoves = selected => new Set(DANCE_MOVES.filter(move => move !== selected));
+
+function randomSequence(seed) {
+  return () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  };
+}
+
+test('retains recognizable original poses and adds distinct footwork-inspired paths', () => {
+  const signatures = new Set();
+  assert.equal(DANCE_MOVES.length,20);
+  for (const move of DANCE_MOVES) {
+    const dance = createChoreography({random:() => .2});
+    const context = {...house,avoid:excludeOtherMoves(move)};
+    assert.equal(dance(0,context).move,move);
+    const shape = [];
+    for (let beat=.25;beat<8;beat+=.25) {
+      const {x,y,z,pitch,yaw,roll} = dance(beat,context);
+      shape.push(...[x,y,z,pitch,yaw,roll].map(value => Math.round(value*1000)));
+    }
+    assert.ok(shape.some(value => value !== 0),move);
+    const signature = JSON.stringify(shape);
+    assert.ok(!signatures.has(signature),move);
+    signatures.add(signature);
+  }
+});
+
+test('phrases change on downbeats, favor style, and avoid the last three choices', () => {
+  const houseMoves = new Set(['jack','sidewalk','shuffle-dodge','farmer','loose-legs','heel-toe']);
+  function count(genre) {
+    const dance = createChoreography({random:randomSequence(720)});
+    let previous;
+    const history = [];
+    let themed = 0;
+    for (let beat=0;beat<7500;beat+=.5) {
+      const {move} = dance(beat,{...house,genre});
+      if (move === previous) continue;
+      assert.equal(beat%4,0);
+      assert.ok(!history.slice(-3).includes(move));
+      history.push(move);
+      previous = move;
+      if (houseMoves.has(move)) themed++;
+    }
+    return themed / history.length;
+  }
+  assert.ok(count('Funky House') > 1.55 * count('Jazz'));
+});
+
+test('cast shares the beat without matching choices and stays within its workspace', () => {
+  const movers = Array.from({length:3},(_,index) => createChoreography({index,random:() => .2}));
+  let occupied = new Set();
+  const options = {...house,allowSpins:false,maxX:.12,maxDown:.08,maxZ:.09};
+  for (let beat=0;beat<128;beat+=.125) {
+    const next = new Set();
+    for (const dance of movers) {
+      const pose = dance(beat,{...options,avoid:new Set([...occupied,...next])});
+      assert.ok(Math.abs(pose.x)<=.12 && pose.y>=-.08 && pose.y<=.34 && Math.abs(pose.z)<=.09);
+      assert.equal(pose.spinPhrase,null);
+      assert.ok(!next.has(pose.move));
+      next.add(pose.move);
+    }
+    occupied = next;
+  }
+});
+
+test('fast chaines complete three turns in one direction and damp without reversal', () => {
+  for (const [sample,direction] of [[.2,-1],[.8,1]]) {
+    const dance = createChoreography({random:() => sample});
+    const smoothYaw = createSpinMotion();
+    const options = {...house,avoid:excludeOtherMoves('chaines')};
+    let previous = 0, displayed = 0, final;
+    for (let beat=0;beat<7;beat+=1/48) {
+      const pose = dance(beat,options);
+      assert.equal(pose.move,'chaines');
+      assert.ok(direction*pose.yaw>=direction*previous - 1e-8);
+      displayed=smoothYaw(displayed,pose.yaw,60/124/48,pose.spinPhrase);
+      previous=pose.yaw;
+      final=pose.yaw;
+    }
+    assert.equal(final,direction*3*TAU);
+    assert.ok(Math.abs(displayed-final)<.001);
+  }
+});
+
+test('joins from the next downbeat and does not replay a spin after Talk, a mix or absent beat data', () => {
+  const options = {...house,avoid:excludeOtherMoves('chaines')};
+  for (const interrupt of [
+    {beat:5,options:{blocked:true}},
+    {beat:4.5,options:{mixing:true}},
+    {beat:null,options:{}},
+  ]) {
+    const dance = createChoreography({random:() => .2});
+    const first = dance(3.625,options);
+    assert.equal(first.move,'bounce');
+    assert.equal(first.spinPhrase,null);
+    assert.equal(Math.abs(dance(4,options).yaw),0);
+    const paused = dance(interrupt.beat,{...options,...interrupt.options});
+    assert.equal(paused.spinPhrase,null);
+    const released = dance(9,options);
+    assert.equal(released.move,'bounce');
+    assert.equal(released.spinPhrase,null);
+  }
+});
+
+test('uses the remapped music clock across deck changes, and rests while stopped', () => {
+  const clock = createDanceClock();
+  const dance = createChoreography({random:() => .18});
+  const first = clock(.016,{...house,beat:17,currentRecord:'outgoing'});
+  const before = {...dance(first,house)};
+  const incoming = clock(.016,{...house,beat:.04,currentRecord:'incoming'});
+  const after = {...dance(incoming,{...house,mixing:true})};
+  assert.ok(incoming>first && incoming-first<.1);
+  assert.equal(after.move,before.move);
+  assert.equal(dance(incoming,{playing:false}).move,'idle');
+});
