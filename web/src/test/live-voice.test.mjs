@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LiveVoiceClient } from '../afterhours/live-voice.js';
+import { LiveVoiceClient, bindMicrophoneMute } from '../afterhours/live-voice.js';
 
 function talk(t, operatorSpeaking) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -239,6 +239,168 @@ test('hanging up cancels queued speech and reconnecting accepts only the new cha
     ['Play Kerri Chandler', 'fixture-2'],
   ]);
   client.cleanup();
+});
+
+test('muting survives sender replacement and ends with the current voice session', async t => {
+  const makeTrack = () => ({
+    kind: 'audio', enabled: true, readyState: 'live',
+    stop() { this.readyState = 'ended'; },
+  });
+  class Stream extends EventTarget {
+    tracks = [makeTrack()];
+    getAudioTracks() { return this.tracks; }
+    getTracks() { return this.tracks; }
+    use(track) {
+      this.tracks = track ? [track] : [];
+      this.dispatchEvent(new Event(track ? 'addtrack' : 'removetrack'));
+    }
+  }
+  const sent = [], transcripts = [], states = [];
+  let stream, replacementGate, sessionNumber = 0;
+  class Peer extends EventTarget {
+    iceGatheringState = 'complete';
+    addTrack(track) {
+      this.sender = {
+        track,
+        async replaceTrack(track) {
+          if (replacementGate) await replacementGate.promise;
+          this.track = track;
+        },
+      };
+    }
+    getSenders() { return [this.sender]; }
+    async createOffer() { return { sdp: 'fixture' }; }
+    async setLocalDescription(offer) { this.localDescription = offer; }
+    createDataChannel() {
+      this.channel = Object.assign(new EventTarget(), {
+        readyState: 'open', send: data => sent.push(JSON.parse(data)), close() {},
+      });
+      return this.channel;
+    }
+    async setRemoteDescription() {
+      this.channel.dispatchEvent(new MessageEvent('message', { data: '{"type":"session.started"}' }));
+    }
+    close() {}
+  }
+  const audio = { play: t.mock.fn(), pause: t.mock.fn(), setAttribute() {} };
+  const client = new LiveVoiceClient({
+    audio, Peer, mediaDevices: { async getUserMedia() { return (stream = new Stream()); } },
+    onState: state => states.push(state), onTranscript: fragment => transcripts.push(fragment),
+    async request(_, { action }) {
+      if (action === 'start') return {
+        session: { id: 'fixture-' + ++sessionNumber }, expiresAt: Date.now() / 1000 + 60,
+        transport: { sdp: 'fixture' },
+      };
+      return {};
+    },
+  });
+  t.after(() => client.cleanup());
+  await client.start('dot');
+  const { sender } = client.peer;
+  const initial = sender.track;
+  const audioOutput = audio.srcObject = {};
+  await client.hear();
+  client.mute(true);
+  assert.equal(initial.enabled, false);
+  assert.equal(states.at(-1).muted, true);
+  assert.equal(states.at(-1).sessionId, 'fixture-1');
+  assert.equal(audio.srcObject, audioOutput);
+  assert.equal(audio.play.mock.callCount(), 1);
+  assert.equal(audio.pause.mock.callCount(), 0);
+  client.event({ type: 'session.input_transcript.delta', delta: 'Play the next record' });
+  client.event({ type: 'session.output_transcript.delta', delta: 'I’m still here.' });
+  assert.deepEqual(transcripts.map(({ role }) => role), ['assistant']);
+
+  const replacement = makeTrack();
+  stream.use(replacement);
+  assert.equal(replacement.enabled, false);
+  await Promise.resolve();
+  assert.equal(sender.track, replacement);
+  assert.equal(initial.readyState, 'ended');
+  client.mute(false);
+  assert.equal(replacement.enabled, true);
+  assert.equal(audio.play.mock.callCount(), 1);
+  assert.deepEqual(sent.map(({ type }) => type).slice(-2),
+    ['session.input_audio.mute', 'session.input_audio.unmute']);
+
+  // A candidate removed from the stream during replaceTrack remains controlled
+  // and is stopped even if the peer only adopts it after the session closes.
+  replacementGate = Promise.withResolvers();
+  const late = makeTrack();
+  stream.use(late);
+  stream.use(null);
+  client.mute(true);
+  assert.equal(replacement.enabled, false);
+  assert.equal(late.enabled, false);
+  client.end();
+  assert.equal(states.at(-1).phase, 'closing');
+  assert.equal(replacement.readyState, 'ended');
+  assert.equal(late.readyState, 'ended');
+  client.event({ type: 'session.closed' });
+  await client.start('dot');
+  replacementGate.resolve();
+  await replacementGate.promise;
+  await Promise.resolve();
+  assert.equal(late.readyState, 'ended');
+  assert.equal(client.peer.sender.track.enabled, true);
+  assert.equal(states.at(-1).sessionId, 'fixture-2');
+  assert.equal(states.at(-1).muted, false);
+});
+
+test('the microphone toggle leaves the existing voice playback recovery available', async () => {
+  let blocked = true;
+  const states = [];
+  const audio = { srcObject: {}, setAttribute() {}, pause() {},
+    async play() { if (blocked) throw Error('Autoplay blocked'); },
+  };
+  const client = new LiveVoiceClient({ audio, onState: state => states.push(state) });
+  try {
+    await client.hear();
+    client.event({ type: 'session.started' });
+    assert.equal(states.at(-1).phase, 'audio-blocked');
+    client.mute(true);
+    assert.equal(states.at(-1).phase, 'audio-blocked');
+    assert.equal(states.at(-1).muted, true);
+    blocked = false;
+    await client.hear();
+    assert.equal(states.at(-1).phase, 'muted');
+    assert.equal(states.at(-1).ready, true);
+  } finally {
+    client.cleanup();
+  }
+});
+
+test('the microphone button follows session readiness, pressed state and focus', () => {
+  const attributes = new Map();
+  const button = Object.assign(new EventTarget(), {
+    hidden: true, ownerDocument: {},
+    setAttribute: (name, value) => attributes.set(name, value),
+  });
+  const talkButton = { focus() { button.ownerDocument.activeElement = this; } };
+  const calls = [];
+  const session = { isMuted: false, mute: value => calls.push(value) };
+  const update = bindMicrophoneMute(button, session, talkButton);
+  const click = () => button.dispatchEvent(new Event('click'));
+  update({ phase: 'connecting', ready: false });
+  click();
+  assert.equal(button.hidden, true);
+  assert.deepEqual(calls, []);
+  update({ phase: 'audio-blocked', ready: true, muted: false });
+  assert.equal(button.hidden, false);
+  assert.equal(attributes.get('aria-pressed'), 'false');
+  click();
+  session.isMuted = true;
+  update({ phase: 'muted', ready: true, muted: true });
+  assert.equal(attributes.get('aria-pressed'), 'true');
+  assert.equal(button.title, 'Unmute microphone');
+  click();
+  button.ownerDocument.activeElement = button;
+  update({ phase: 'closing', ready: true, muted: true });
+  click();
+  assert.deepEqual(calls, [true, false]);
+  assert.equal(button.hidden, true);
+  assert.equal(attributes.get('aria-pressed'), 'false');
+  assert.equal(button.ownerDocument.activeElement, talkButton);
 });
 
 test('a timed-out Stop reports an unconfirmed pause instead of its acknowledgement', async () => {

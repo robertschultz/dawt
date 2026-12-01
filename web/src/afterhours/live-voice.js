@@ -58,16 +58,33 @@ export async function delegatedProgress(action, input, remaining, awaitingStop) 
   }
 }
 
+export function bindMicrophoneMute(button, session, talkButton) {
+  button.addEventListener('click', () => {
+    if (!button.hidden) session.mute(!session.isMuted);
+  });
+  return ({ ready, phase, muted }) => {
+    const available = ready && phase !== 'closing';
+    if (!available && button.ownerDocument.activeElement === button) talkButton.focus();
+    button.hidden = !available;
+    button.setAttribute('aria-pressed', String(Boolean(available && muted)));
+    button.title = available && muted ? 'Unmute microphone' : 'Mute microphone';
+  };
+}
+
 export class LiveVoiceClient {
   constructor({request,onState=()=>{},onTranscript=()=>{},onDelegate=()=>{},operatorSpeaking=()=>false,
                mediaDevices=globalThis.navigator?.mediaDevices,Peer=globalThis.RTCPeerConnection,
                audio=typeof Audio==='function'?new Audio():null}={}){
     Object.assign(this,{request,onState,onTranscript,onDelegate,operatorSpeaking,mediaDevices,Peer,audio});
     this.phase='idle';this.generation=0;this.input=[];this.pendingInput=[];this.routedThroughMs=-Infinity;
+    this.isMuted=false;this.audioBlocked=false;
     this.latestContext='';this.seen=new Set();this.delegations=new Set();this.inputSpans=new Set();
     if(audio){audio.autoplay=true;audio.setAttribute('playsinline','');}
   }
-  state(phase,detail=''){this.phase=phase;this.onState({phase,detail,sessionId:this.sessionId,expiresAt:this.expiresAt});}
+  state(phase,detail=''){
+    this.phase=phase;
+    this.onState({phase,detail,sessionId:this.sessionId,expiresAt:this.expiresAt,ready:this.ready===true,muted:this.isMuted});
+  }
   send(event){if(this.ready&&this.channel?.readyState==='open'){this.channel.send(JSON.stringify({...event,event_id:crypto.randomUUID()}));return true;}return false;}
   async microphones(){
     if(!this.mediaDevices?.enumerateDevices)throw Error('This browser cannot list microphones. Open Hyphy Engine in Safari or Chrome.');
@@ -75,7 +92,8 @@ export class LiveVoiceClient {
   }
   async start(performer,deviceId=''){
     if(this.startPending||!['idle','error','closed'].includes(this.phase))return;
-    this.startPending=true;this.sessionId=null;this.expiresAt=null;this.startedAt=null;this.maxSeconds=1800;this.isMuted=false;this.endDetail='';
+    this.startPending=true;this.sessionId=null;this.expiresAt=null;this.startedAt=null;this.maxSeconds=1800;
+    this.isMuted=false;this.audioBlocked=false;this.endDetail='';
     const generation=++this.generation;this.finalized=false;this.ready=false;this.input=[];this.pendingInput=[];this.routedThroughMs=-Infinity;
     this.latestContext='';this.seen.clear();this.delegations.clear();this.inputSpans.clear();this.waitingDelegation=null;
     this.state('connecting','Requesting microphone…');
@@ -83,9 +101,14 @@ export class LiveVoiceClient {
       if(!this.mediaDevices?.getUserMedia||!this.Peer)throw Error('Voice needs a browser with microphone access on localhost or HTTPS.');
       const mic=await this.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,...(deviceId?{deviceId:{exact:deviceId}}:{})},video:false});
       if(generation!==this.generation){mic.getTracks().forEach(t=>t.stop());return;}
-      this.microphone=mic;const peer=this.peer=new this.Peer();
-      peer.addEventListener('track',e=>{if(generation!==this.generation)return;this.audio.srcObject=new MediaStream([e.track]);this.audio.play().catch(()=>this.state('audio-blocked','Select Hear Dot to enable voice playback.'));});
-      mic.getAudioTracks().forEach(t=>peer.addTrack(t,mic));
+      this.microphone=mic;
+      const peer=this.peer=new this.Peer();
+      this.attachMicrophone(mic,peer,generation);
+      peer.addEventListener('track',e=>{
+        if(generation!==this.generation||this.phase==='closing'||!this.audio)return;
+        this.audio.srcObject=new MediaStream([e.track]);
+        void this.hear();
+      });
       const channel=this.channel=peer.createDataChannel('oai-events');
       channel.addEventListener('message',e=>{if(generation!==this.generation)return;try{this.event(JSON.parse(e.data));}catch{this.end('An unreadable voice event was received.');}});
       channel.addEventListener('close',()=>{if(generation===this.generation&&!this.finalized){const detail=this.closedDetail(false,'Voice disconnected.');this.disconnect();this.state('closed',detail);}});
@@ -113,6 +136,7 @@ export class LiveVoiceClient {
         },8000);
       }
       await peer.setRemoteDescription({type:'answer',sdp:result.transport.sdp});
+      if(generation!==this.generation)return;
       this.limitTimer=setTimeout(()=>this.end(this.limitDetail()),Math.max(0,this.expiresAt*1000-Date.now()));
       this.startTimer=setTimeout(()=>{if(!this.ready)this.end('Voice did not become ready.');},15000);
     }catch(error){
@@ -132,13 +156,14 @@ export class LiveVoiceClient {
   event(event){
     if(event.event_id){if(this.seen.has(event.event_id))return;this.seen.add(event.event_id);}
     if(event.type==='session.started'){
-      this.ready=true;clearTimeout(this.startTimer);this.state('listening','Microphone live · AI voice');
+      this.ready=true;clearTimeout(this.startTimer);this.listeningState();
       this.send({type:'session.commentary.append',delegation_id:null,content:'The operator has started talkback. Greet them briefly and ask what they want to hear.'});
     }else if(event.type==='session.input_transcript.delta'||event.type==='session.output_transcript.delta'){
       if(typeof event.delta!=='string')return;
       const role=event.type.includes('input_transcript')?'user':'assistant';
       const fragment={role,text:event.delta,startMs:event.start_ms,endMs:event.end_ms};
       if(role==='user'){
+        if(this.isMuted)return;
         if(timed(fragment)){
           if(fragment.endMs<=this.routedThroughMs)return;
           const span=JSON.stringify([fragment.startMs,fragment.endMs,fragment.text]);
@@ -209,14 +234,84 @@ export class LiveVoiceClient {
   }
   context(content){this.latestContext=boundedContext(content);this.send({type:'session.thinking.append',delegation_id:null,content:this.latestContext});}
   result(content,delegationId=null){this.send({type:'session.commentary.append',delegation_id:delegationId,content:boundedContext(content)});}
+
+  attachMicrophone(mic,peer,generation){
+    for(const track of mic.getAudioTracks()){
+      track.enabled=!this.isMuted;
+      peer.addTrack(track,mic);
+    }
+    // Reuse the negotiated sender if the stream swaps its input track.
+    let replacing=false;
+    const sync=()=>{
+      const tracks=mic.getAudioTracks();
+      if(generation!==this.generation||this.phase==='closing'){
+        tracks.forEach(track=>track.stop());
+        return;
+      }
+      tracks.forEach(track=>{track.enabled=!this.isMuted;});
+      if(replacing)return;
+      const senders=peer.getSenders?.()??[];
+      const sender=senders.find(({track})=>track?.kind==='audio'&&
+        (track.readyState==='ended'||!tracks.includes(track)));
+      const replacement=tracks.find(track=>track.readyState!=='ended'&&!senders.some(sender=>sender.track===track));
+      if(!sender||!replacement)return;
+      const previous=sender.track;
+      replacing=true;
+      this.replacingMicrophoneTrack=replacement;
+      void sender.replaceTrack(replacement).then(()=>{
+        if(this.replacingMicrophoneTrack===replacement)this.replacingMicrophoneTrack=null;
+        previous.stop();
+        replacing=false;
+        if(generation!==this.generation||this.phase==='closing')replacement.stop();
+        sync();
+      }).catch(()=>{
+        if(this.replacingMicrophoneTrack===replacement)this.replacingMicrophoneTrack=null;
+        replacement.stop();
+        if(generation===this.generation&&this.phase!=='closing')this.end('Microphone changed. Reopen Talk to reconnect.');
+      });
+    };
+    this.syncMicrophoneTracks=sync;
+    mic.addEventListener?.('addtrack',sync);
+    mic.addEventListener?.('removetrack',sync);
+  }
+
+  activeMicrophoneTracks(){
+    const outgoing=(this.peer?.getSenders?.()??[]).map(sender=>sender.track).filter(track=>track?.kind==='audio');
+    if(this.replacingMicrophoneTrack)outgoing.push(this.replacingMicrophoneTrack);
+    return new Set([...(this.microphone?.getAudioTracks()??[]),...outgoing]);
+  }
+
+  stopMicrophone(){
+    for(const track of this.activeMicrophoneTracks())track.stop();
+  }
+
+  listeningState(){
+    if(this.audioBlocked){
+      const prefix=this.isMuted?'Microphone muted. ':'';
+      this.state('audio-blocked',prefix+'Select Hear Dot to enable voice playback.');
+    }else{
+      this.state(this.isMuted?'muted':'listening',
+        this.isMuted?'Microphone muted · session time continues':'Microphone live · AI voice');
+    }
+  }
+
   mute(value){
     if(!this.ready||this.phase==='closing')return;
     this.isMuted=value;
-    this.microphone?.getAudioTracks().forEach(t=>t.enabled=!value);
+    for(const track of this.activeMicrophoneTracks())track.enabled=!value;
     this.send({type:value?'session.input_audio.mute':'session.input_audio.unmute'});
-    this.state(value?'muted':'listening',value?'Microphone muted · session time continues':'Microphone live · AI voice');
+    this.listeningState();
   }
-  async hear(){await this.audio?.play();this.state(this.isMuted?'muted':'listening',this.isMuted?'Microphone muted · session time continues':'Microphone live · AI voice');}
+  async hear(){
+    const generation=this.generation;
+    const stream=this.audio?.srcObject;
+    if(!stream||this.phase==='closing')return;
+    let blocked=false;
+    try{await this.audio.play();}catch{blocked=true;}
+    if(generation!==this.generation||stream!==this.audio.srcObject||this.phase==='closing')return;
+    this.audioBlocked=blocked;
+    if(this.ready)this.listeningState();
+  }
   async closeRemote(sessionId=this.sessionId,transportClosed=false){
     if(sessionId)return this.request('/api/voice',{action:'end',sessionId,transportClosed}).catch(()=>{});
   }
@@ -233,7 +328,7 @@ export class LiveVoiceClient {
   }
   end(detail='Talk stopped.'){
     if(['closed','idle','closing'].includes(this.phase))return;
-    this.endDetail=detail;this.state('closing',`${detail} Closing voice…`);this.microphone?.getTracks().forEach(t=>t.stop());
+    this.endDetail=detail;this.state('closing',`${detail} Closing voice…`);this.stopMicrophone();
     if(this.send({type:'session.close'})){
       this.closeTimer=setTimeout(()=>{const message=this.closedDetail(false);this.disconnect();this.state('closed',message);},8000);
     }else{
@@ -244,7 +339,10 @@ export class LiveVoiceClient {
   cleanup(){
     clearInterval(this.leaseTimer);clearTimeout(this.limitTimer);clearTimeout(this.startTimer);clearTimeout(this.closeTimer);clearTimeout(this.dispatchTimer);
     this.waitingDelegation=null;
-    this.microphone?.getTracks().forEach(t=>t.stop());this.microphone=null;this.ready=false;
+    this.microphone?.removeEventListener?.('addtrack',this.syncMicrophoneTracks);
+    this.microphone?.removeEventListener?.('removetrack',this.syncMicrophoneTracks);
+    this.stopMicrophone();this.microphone=null;this.syncMicrophoneTracks=null;this.replacingMicrophoneTrack=null;
+    this.ready=false;this.isMuted=false;this.audioBlocked=false;
     const channel=this.channel;this.channel=null;if(channel)channel.onclose=null;
     ++this.generation;channel?.close();this.peer?.close();this.peer=null;
     if(this.audio){this.audio.pause();this.audio.srcObject=null;}
