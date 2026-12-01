@@ -65,6 +65,25 @@ test('local renderer serves files and reports disconnected Engine and audio',asy
   assert.equal((await fetch(origin+'/dj-audio',{headers:{'sec-fetch-site':'same-origin'}})).status,503);
 });
 
+test('speech gain follows the confirmed device route and releases before browser output', async t => {
+  const received = [];
+  const engine = {voice: async input => { received.push(input); return {accepted:true}; }};
+  let route = {physicalRoute:'device', browserOutput:false};
+  const audio = {status: () => route, close: () => {}};
+  const origin = await listen(t, createWebGLServer({engine, audio}));
+  const update = async (sequence, observedAtMs=Date.now()) => (await fetch(origin+'/dj-voice', {
+    method:'POST', headers:{'content-type':'application/json',origin,'x-dot-afterhours':'1'},
+    body:JSON.stringify({action:'program-speech', sessionId:'fixture', sequence, speaking:true, observedAtMs}),
+  })).json();
+  assert.equal((await update(1)).accepted,true);
+  route.browserOutput = true;
+  assert.equal((await update(2)).accepted,true);
+  route = {physicalRoute:'unknown',browserOutput:false};
+  assert.equal((await update(3)).accepted,true);
+  assert.equal((await update(4,Date.now()-800)).accepted,false);
+  assert.deepEqual(received.map(input => input.speaking),[true,false,false]);
+});
+
 test('canonical Engine adapter serves compact queue, Talk and artwork through WebGL',async t=>{
   const selected='virtualdj:'+'a'.repeat(64);
   const added='virtualdj:'+'b'.repeat(64);

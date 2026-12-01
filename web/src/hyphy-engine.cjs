@@ -268,7 +268,7 @@ async function run(input) {
   }finally{mutation=false;}
 }
 async function voice(input) {
-  const config=await request('/api/config');
+  const config=await request('/api/config',undefined,undefined,input.action==='program-speech'?180:1800);
   if(!['hyphy-engine-music','afterhours-music'].includes(config.service)||typeof config.token!=='string')throw Error('The local Hyphy Engine is unavailable.');
   const token=config.token;
   const {action}=input;
@@ -281,8 +281,14 @@ async function voice(input) {
     if(!state.configured)throw Error('Set up an OpenAI API key for Hyphy Engine to talk to Dot.');
     if(state.model!=='gpt-live-1.1')throw Error('Restart the Hyphy Stage engine to activate GPT-Live-1.1.');
     if(input.approveRequest!==true)throw Error('Start Talk from the booth.');
-    return request('/api/voice',{action,sdp:input.sdp,requestId:input.requestId,
+    const session=await request('/api/voice',{action,sdp:input.sdp,requestId:input.requestId,
       approveRequest:true,maxSeconds:1800,voice:'gleam',clientLease:input.clientLease===true},token,34000);
+    return config.nativeSpeechDucking===true?{...session,nativeSpeechDucking:true}:session;
+  }
+  if(action==='program-speech'){
+    if(config.nativeSpeechDucking!==true)return {accepted:false};
+    const {sessionId,sequence,speaking,expiresAtMs}=input;
+    return request('/api/voice',{action,sessionId,sequence,speaking,expiresAtMs},token,240);
   }
   if(action==='end'||action==='usage'||action==='heartbeat'){
     await request('/api/voice',{action,sessionId:input.sessionId,seconds:input.seconds,finalized:input.finalized===true,transportClosed:input.transportClosed===true},token,12000);
