@@ -82,6 +82,11 @@
 .stage-actions button[aria-pressed=true]{background:#ded9fc;color:#25233c}
 #stream-sound[aria-pressed=false] .sound-waves{opacity:.36}
 #talk-to-dot[aria-pressed=true]{background:#ffdbdb;color:#66282f}
+#talk-mute[aria-pressed=false] .mic-slash,#talk-mute[aria-pressed=true] .mic-minus{display:none}
+@media(max-width:350px){
+  .stage-actions:has(#talk-mute:not([hidden])){gap:0;max-width:100%}
+  .stage-actions:has(#talk-mute:not([hidden])) button{min-width:0}
+}
 .stage:has(.activity-panel:popover-open) #activity-toggle{background:#ded9fc;color:#25233c}
 .activity-panel{
   position:fixed;inset:max(67px,calc(env(safe-area-inset-top) + 55px)) clamp(12px,2vw,28px) auto auto;

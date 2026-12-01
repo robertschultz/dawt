@@ -1,4 +1,4 @@
-import { LiveVoiceClient, delegatedProgress, finalDelegatedMessage } from '../../src/afterhours/live-voice.js';
+import { LiveVoiceClient, bindMicrophoneMute, delegatedProgress, finalDelegatedMessage } from '../../src/afterhours/live-voice.js';
 
 export function movementFeedback(text) {
   const phrase=text.toLowerCase().trim();
@@ -112,8 +112,9 @@ export function sceneContext(frame) {
     + `Crates ${frame.crates?'visible':'hidden'}, table ${frame.table?'visible':'hidden'}, cinematic mode ${frame.cinematic?'on':'off'}.`;
 }
 
-export function bindDotVoice({button,notice,label,hear,onReady=()=>{},onEngage=()=>{},onPlayRequest=()=>{}}) {
+export function bindDotVoice({button,mute,notice,label,hear,onReady=()=>{},onEngage=()=>{},onPlayRequest=()=>{}}) {
   let checking=false;
+  let pageGeneration=0;
   let noticeTimer;
   let status='idle';
   let context;
@@ -142,7 +143,7 @@ export function bindDotVoice({button,notice,label,hear,onReady=()=>{},onEngage=(
   const session=new LiveVoiceClient({
     request:(_,payload)=>action(payload),
     operatorSpeaking:()=>performance.now()-lastMic<250,
-    onState:({phase,detail})=>update(phase,detail),
+    onState:state=>update(state.phase,state.detail,state),
     onTranscript:({role,text})=>{
       const now=performance.now();
       const gap=now-(role==='user'?lastUser:lastDot);
@@ -160,7 +161,10 @@ export function bindDotVoice({button,notice,label,hear,onReady=()=>{},onEngage=(
     onDelegate:request=>void delegate(request)
   });
 
-  function update(phase,detail) {
+  const syncMute=bindMicrophoneMute(mute,session,button);
+
+  function update(phase,detail,state={}) {
+    const wasReady=['listening','muted','audio-blocked'].includes(status);
     status=phase;
     const activated=['connecting','listening','muted','audio-blocked','closing'].includes(phase);
     button.setAttribute('aria-pressed',String(activated));
@@ -168,7 +172,8 @@ export function bindDotVoice({button,notice,label,hear,onReady=()=>{},onEngage=(
     notice.hidden=!detail;
     if(label.textContent!==detail)label.textContent=detail;
     hear.hidden=phase!=='audio-blocked';
-    if(phase==='listening')onReady();
+    syncMute({...state,phase});
+    if(state.ready&&!wasReady&&phase!=='closing')onReady();
     if(!activated){
       requests.clear();
       workPhase='';
@@ -246,6 +251,7 @@ export function bindDotVoice({button,notice,label,hear,onReady=()=>{},onEngage=(
     }
     if(checking)return;
     checking=true;
+    const generation=pageGeneration;
     try{
       onEngage();
       if(globalThis.AudioContext){
@@ -253,14 +259,15 @@ export function bindDotVoice({button,notice,label,hear,onReady=()=>{},onEngage=(
         void context.resume().catch(()=>{});
       }
       const config=await action({action:'status'});
+      if(generation!==pageGeneration)return;
       if(!config.configured)throw Error('Hyphy Engine needs an OpenAI API key before Talk can start.');
       if(config.model!=='gpt-live-1.1')throw Error('Restart the Hyphy Stage engine to activate GPT-Live-1.1.');
       await session.start('rob');
-    }catch(error){update('error',error.message);}
+    }catch(error){if(generation===pageGeneration)update('error',error.message);}
     finally{checking=false;}
   });
-  hear.addEventListener('click',()=>session.hear().catch(()=>update('audio-blocked','Select Hear Dot to enable voice playback.')));
-  addEventListener('pagehide',()=>session.disconnect());
+  hear.addEventListener('click',()=>{void session.hear();});
+  addEventListener('pagehide',()=>{++pageGeneration;void session.disconnect();session.state('closed');});
   return {
     audio:()=>session.audio,
     scene(frame, now){

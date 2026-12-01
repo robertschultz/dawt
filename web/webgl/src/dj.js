@@ -20,7 +20,7 @@ function setText(element,text) {
 
 const by = id => document.getElementById(id);
 const talkVoice=bindDotVoice({
-  button:by('talk-to-dot'),notice:by('voice-notice'),label:by('voice-status'),hear:by('voice-hear'),
+  button:by('talk-to-dot'),mute:by('talk-mute'),notice:by('voice-notice'),label:by('voice-status'),hear:by('voice-hear'),
   onEngage:()=>{if(soundPreference!==false)streamAudio(true);},
   onPlayRequest:()=>{if(soundPreference!==false)streamAudio(true);}
 });
