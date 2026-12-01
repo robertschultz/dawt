@@ -305,7 +305,8 @@ async function voice(input) {
     const reply=state.messages?.find(m=>m.id===input.messageId+'-reply');
     const playback=state.playbackRequest?.id===input.messageId?state.playbackRequest:null;
     const control=state.copilotControl?.id===input.messageId?state.copilotControl:null;
-    const settled=['failed','blocked','cancelled','expired','ended','playing'].includes(playback?.status);
+    const settled=['failed','blocked','cancelled','expired','ended','playing','stopped','completed','manual',
+      'clarifying'].includes(playback?.status);
     const working=control?control.status==='pending':!settled&&Boolean(state.evaluating||state.preparation||
       ['choosing','preparing','starting'].includes(playback?.status)||
       ['pending','evaluating','searching','preparing','starting'].includes(state.status));

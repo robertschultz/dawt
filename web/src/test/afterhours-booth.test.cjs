@@ -198,7 +198,14 @@ test('a settled Talk receipt outranks unrelated preparation on its own request',
     playbackRequest: { id: messageId, status: 'failed', message } };
   const expected = { message, working: false, phase: 'held', freshStart: false };
   assert.deepEqual(await adapter.voice(delegate), expected);
-  assert.deepEqual(await adapter.voice(progress), expected);
+  for (const status of ['failed', 'blocked', 'cancelled', 'expired', 'ended', 'playing', 'stopped',
+                        'completed', 'manual', 'clarifying']) {
+    agent.playbackRequest.status = status;
+    assert.deepEqual(await adapter.voice(progress), expected, status);
+  }
+  agent.playbackRequest.status = 'starting';
+  assert.equal((await adapter.voice(progress)).working, true);
+  agent.playbackRequest.status = 'failed';
   agent.playbackRequest.id = 'another-request';
   assert.equal((await adapter.voice(progress)).working, true);
 });
