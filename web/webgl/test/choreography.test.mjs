@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createChoreography, danceCast, DANCE_MOVES } from '../src/choreography.mjs';
+import { createChoreography, createDanceCast, DANCE_MOVES } from '../src/choreography.mjs';
 import { createDanceClock } from '../src/dance-clock.mjs';
 import { createSpinMotion } from '../src/talk-motion.mjs';
 
@@ -75,18 +75,50 @@ test('tempo changes the choice balance without shifting the beat grid', () => {
 test('rendered cast reserves distinct choices even when every actor starts on bounce', () => {
   const options = {...house,allowSpins:false,maxX:.12,maxDown:.08,maxZ:.09};
   for (const joinedAt of [0,2.5]) {
+    const danceCast = createDanceCast();
     const cast = Array.from({length:3},(_,index) => ({
       motion:'bounce',dance:createChoreography({index,random:() => 0}),
     }));
     for (let beat=joinedAt;beat<128;beat+=.125) {
       const seen = new Set();
-      danceCast(cast,(performer,_index,avoid) => {
-        const pose = performer.dance(beat,{...options,avoid});
+      danceCast(cast,(performer,_index,avoid,rejoining) => {
+        const pose = performer.dance(beat,{...options,avoid,rejoining});
         assert.ok(Math.abs(pose.x)<=.12 && pose.y>=-.08 && pose.y<=.34 && Math.abs(pose.z)<=.09);
         assert.equal(pose.spinPhrase,null);
         assert.ok(!seen.has(pose.move), `duplicate ${pose.move} at beat ${beat}`);
         seen.add(pose.move);
         performer.motion = pose.move;
+        return pose.move;
+      });
+    }
+  }
+});
+
+test('revealed performers and Talk returns rejoin without taking an occupied move', () => {
+  const scenarios = [
+    {seed:1,reveal:true,talk:true},
+    {seed:107,reveal:true,talk:false},
+    {seed:6,reveal:false,talk:true},
+  ];
+  for (const {seed,reveal,talk} of scenarios) {
+    const danceCast = createDanceCast();
+    const random = randomSequence(seed);
+    const cast = Array.from({length:3},(_,index) => ({
+      index,motion:'bounce',dance:createChoreography({index,random}),
+    }));
+    for (let frame=0;frame<670;frame++) {
+      const hide = reveal && ((frame>=44 && frame<=100) || (frame>=370 && frame<500));
+      const visible = hide ? cast.slice(0,2) : cast;
+      const beat = 2.5 + frame*.125;
+      const seen = new Set();
+      danceCast(visible,(performer,_index,avoid,rejoining) => {
+        const blocked = talk && performer.index === 0 && frame>=200 && frame<=309;
+        const pose = performer.dance(beat,{...house,bpm:126,allowSpins:false,blocked,avoid,rejoining});
+        if (pose.move !== 'idle') {
+          assert.ok(!seen.has(pose.move), `duplicate ${pose.move} at seed ${seed}, beat ${beat}`);
+          seen.add(pose.move);
+          performer.motion = pose.move;
+        }
         return pose.move;
       });
     }

@@ -84,19 +84,23 @@ const moves = {
 export const DANCE_MOVES = Object.freeze(Object.keys(moves));
 const restingGrooves = ['bounce','dip','two-step','body-roll'];
 
-/** Protect both the poses already drawn and the upcoming performers' current poses. */
-export function danceCast(performers, sample) {
-  const reserved = new Map();
-  const reserve = move => reserved.set(move, (reserved.get(move) ?? 0)+1);
-  for (const performer of performers) reserve(performer.motion);
-  performers.forEach((performer,index) => {
-    const previous = performer.motion;
-    const left = reserved.get(previous)-1;
-    if (left) reserved.set(previous,left);
-    else reserved.delete(previous);
-    const move = sample(performer,index,reserved);
-    if (move !== 'idle') reserve(move);
-  });
+/** Keep pose reservations and detect performers returning to the visible cast. */
+export function createDanceCast() {
+  let visible = new Set();
+  return (performers, sample) => {
+    const reserved = new Map();
+    const reserve = move => reserved.set(move, (reserved.get(move) ?? 0)+1);
+    for (const performer of performers) reserve(performer.motion);
+    performers.forEach((performer,index) => {
+      const previous = performer.motion;
+      const left = reserved.get(previous)-1;
+      if (left) reserved.set(previous,left);
+      else reserved.delete(previous);
+      const move = sample(performer,index,reserved,!visible.has(performer));
+      if (move !== 'idle') reserve(move);
+    });
+    visible = new Set(performers);
+  };
 }
 
 function feel(genre) {
@@ -182,15 +186,13 @@ export function createChoreography({index = 0, random = Math.random} = {}) {
   const history = [];
   const pose = {move: 'idle', x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0, spinPhrase: null};
 
-  return (beat, {playing, blocked, genre, bpm, energy, level, mixing, transitionIn,
+  return (beat, {playing, blocked, rejoining, genre, bpm, energy, level, mixing, transitionIn,
     preferences, avoid, allowSpins = true, maxX = .55, maxDown = .14, maxZ = .22} = {}) => {
     pose.move = 'idle';
     pose.x = pose.y = pose.z = pose.pitch = pose.yaw = pose.roll = 0;
     pose.spinPhrase = null;
-    if (!playing) {
-      start = previous = null;
-      return pose;
-    }
+    if (rejoining || blocked || !playing) start = previous = null;
+    if (blocked || !playing) return pose;
     if (!Number.isFinite(beat)) {
       if (moves[current].turns) interrupted = true;
       return pose;
@@ -229,10 +231,9 @@ export function createChoreography({index = 0, random = Math.random} = {}) {
 
     const beforePhrase = beat < start;
     const age = beforePhrase ? beat % 4 : beat - start;
-    if (moves[current].turns && (blocked || !allowSpins || (gentle && (beforePhrase || age <= moves[current].from)))) {
+    if (moves[current].turns && (!allowSpins || (gentle && (beforePhrase || age <= moves[current].from)))) {
       interrupted = true;
     }
-    if (blocked) return pose;
     let name = current;
     if (interrupted || beforePhrase) {
       resting ??= neutralChoices.find(move => !avoid?.has(move)) ?? neutralChoices[0];

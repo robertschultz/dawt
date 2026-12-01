@@ -4,7 +4,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createSpinMotion, createTalkMotion, dampAngle } from './talk-motion.mjs';
 import { createDanceClock } from './dance-clock.mjs';
-import { createChoreography, danceCast, DANCE_MOVES } from './choreography.mjs';
+import { createChoreography, createDanceCast, DANCE_MOVES } from './choreography.mjs';
 import { createSleeveClearance } from './sleeve-clearance.mjs';
 
 const venues = [
@@ -171,6 +171,7 @@ export function createWebGLStage(container,status) {
   const look=new THREE.Vector3();
   let frame={venue:0,lineup:1,showCrates:true,showTable:true,headphones:true};
   const danceClock=createDanceClock();
+  const danceCast=createDanceCast();
   const fitSleeve=createSleeveClearance();
   let cinematic=false, launch=performance.now(), previous=launch, selectedAt=-Infinity, target='';
   let collected=0, sampleAt=null, longestFrameMs=0, longFrames=0, lastScan=launch;
@@ -259,12 +260,12 @@ export function createWebGLStage(container,status) {
       level:talkLevel,emotion:talkEmotion,side:Math.sign(crateX)||-1});
     let dotPose='';
     let dotDancing=false;
-    danceCast(show,(character,index,avoid)=>{
+    danceCast(show,(character,index,avoid,rejoining)=>{
       const lead=character.index===0;
       const reacts=lead&&['hearing','working','speaking'].includes(talkPhase);
       const reaches=lead&&picking;
       const pose=character.dance(beatClock,{
-        playing:energetic,blocked:reacts||reaches,genre:frame.currentGenre,bpm:frame.bpm,
+        playing:energetic,blocked:reacts||reaches,rejoining,genre:frame.currentGenre,bpm:frame.bpm,
         energy:frame.energy,level:musicLevel,mixing:frame.mixing,transitionIn:frame.transitionIn,
         preferences:lead?preferences:null,avoid,allowSpins:show.length===1,
         maxX:show.length>1?.12:showCrates?.43:.56,maxDown:showTable||showCrates?.10:.13,
