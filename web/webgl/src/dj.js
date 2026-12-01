@@ -338,7 +338,11 @@ async function pollNative() {
     followKey=current?.current||'';
     follow=nextFollow;
     const crate=new Map((current?.library||[]).map(track=>[track.id,track]));
-    for(const track of [...nativeState.order,...nativeState.candidates])crate.set(track.id,track);
+    for(const track of [...nativeState.order,...nativeState.candidates]){
+      const existing=crate.get(track.id);
+      crate.set(track.id,{...track,artworkPath:track.artworkPath||existing?.artworkPath,
+        artworkUrl:track.artworkUrl||existing?.artworkUrl});
+    }
     liveLibrary=[...crate.values()];
     const key=JSON.stringify([liveLibrary.map(t=>[t.id,t.title,t.artist,t.bpm,t.duration,t.remix,t.album,t.engineChecked]),nativeState.order.map(t=>t.id),nativeState.queuedIds,nativeState.active,nativeState.connected,current?.current]);
     if(key!==nativeKey){nativeKey=key;renderLibrary();}
@@ -380,6 +384,7 @@ function liveFrame() {
   const trackPaused=Boolean(paused&&trackTitle&&trackProgress>.001&&nativeState?.phase!=='completed');
   return {trackTitle:trackTitle||'',trackArtist:valid?current?.artist||'':'',
     artworkUrl:valid?current?.artworkPath||current?.artworkUrl||'':'',
+    artworkFallback:valid&&current?.artworkPath?current.artworkUrl:'',
     trackProgress,trackDuration,trackElapsed,transitionIn,trackPaused,recordingPlaying,transportPaused:paused,
     currentRecord:valid?p.current||'':'',currentGenre:valid?current?.genre||'':'',
     recordFinished,
@@ -443,7 +448,7 @@ function tick() {
     audio:hearStream&&usingNativeOutput?nativeOutput.diagnostics():null});
   const recordKey=frame.recordFinished?'':frame.currentRecord;
   recordDisplay.warm(next?.artworkPath||next?.artworkUrl);
-  recordDisplay.present(recordKey,frame.artworkUrl,frame.recordingPlaying);
+  recordDisplay.present(recordKey,recordKey?frame.artworkUrl:'',frame.recordingPlaying,frame.artworkFallback);
   by('now-playing').hidden=!frame.trackTitle||!(cinematic||by('native-hud').checked)||frame.recordFinished;
   const trackDisplay=[frame.trackTitle,frame.trackArtist,frame.trackPaused].join('\u001f');
   if(trackDisplay!==trackKey){

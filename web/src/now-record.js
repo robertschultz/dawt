@@ -41,50 +41,66 @@ export function createNowRecord(stage) {
   face.className='vinyl-face';
   const circle=document.createElement('div');
   circle.className='vinyl-label';
-  const cover=document.createElement('img');
-  cover.alt='';
-  cover.hidden=true;
-  cover.referrerPolicy='no-referrer';
-  cover.addEventListener('load',()=>{
-    if(!cover.naturalWidth)return;
-    cover.style.setProperty('--cover-scale',String(coverScale(cover)));
-    cover.hidden=false;
-  });
-  cover.addEventListener('error',()=>{
-    cover.hidden=true;
-    if(displayedUrl&&cover.hasAttribute('crossorigin')){
-      cover.removeAttribute('crossorigin');
-      cover.src=displayedUrl;
-    }
-  });
-  circle.append(cover);
   face.append(circle);
   carrier.append(face);
   stage.append(carrier);
 
-  let displayedUrl='';
-  let preloadedUrl='';
-  let preload;
+  let displayedKey='', preferredUrl='', alternateUrl='';
+  let retries=0, retryAt=0;
+  let cover, preload;
   function warm(url) {
-    if(!url||url===displayedUrl||url===preloadedUrl)return;
-    preloadedUrl=url;
+    if(!url||url===preferredUrl||url===preload?.getAttribute('src'))return;
     preload=new Image();
     preload.referrerPolicy='no-referrer';
-    preload.crossOrigin='anonymous';
+    if(!url.startsWith('/'))preload.crossOrigin='anonymous';
     preload.src=url;
   }
 
-  function present(key,url,playing) {
+  function show(url, cors=Boolean(url&&!url.startsWith('/'))) {
+    cover?.remove();
+    cover=null;
+    if(!url)return;
+    const image=document.createElement('img');
+    cover=image;
+    image.alt='';
+    image.hidden=true;
+    image.referrerPolicy='no-referrer';
+    if(cors)image.crossOrigin='anonymous';
+    image.addEventListener('load',()=>{
+      if(cover!==image||!image.naturalWidth)return;
+      image.style.setProperty('--cover-scale',String(coverScale(image)));
+      image.hidden=false;
+      retryAt=0;
+    });
+    image.addEventListener('error',()=>{
+      if(cover!==image)return;
+      if(cors){
+        show(url,false);
+      }else if(url===preferredUrl&&alternateUrl&&alternateUrl!==preferredUrl){
+        show(alternateUrl);
+      }else if(retries<3){
+        retryAt=performance.now()+750*2**retries++;
+      }
+    });
+    circle.append(image);
+    image.src=url;
+  }
+
+  function present(key,url,playing,fallback='') {
     stage.hidden=!key;
     carrier.classList.toggle('spinning',Boolean(key&&playing));
-    if(url===displayedUrl)return;
-    displayedUrl=url;
-    cover.hidden=true;
-    if(url){
-      cover.crossOrigin='anonymous';
-      cover.src=url;
+    const fallbackChanged=alternateUrl!==fallback;
+    alternateUrl=fallback;
+    if(key!==displayedKey||url!==preferredUrl||(fallbackChanged&&fallback&&cover?.hidden)){
+      displayedKey=key;
+      preferredUrl=url;
+      retries=retryAt=0;
+      show(url);
+    }else if(retryAt&&performance.now()>=retryAt){
+      // A cover can be published before the provider fetch has completed.
+      retryAt=0;
+      show(preferredUrl);
     }
-    else cover.removeAttribute('src');
   }
   return {present,warm};
 }
