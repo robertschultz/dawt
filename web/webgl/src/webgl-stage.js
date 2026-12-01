@@ -4,6 +4,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createSpinMotion, createTalkMotion, dampAngle } from './talk-motion.mjs';
 import { createDanceClock } from './dance-clock.mjs';
+import { createChoreography, createDanceCast, DANCE_MOVES } from './choreography.mjs';
 import { createSleeveClearance } from './sleeve-clearance.mjs';
 
 const venues = [
@@ -15,15 +16,8 @@ const colors = [0x191f29,0x76524e,0x22254a,0x25262c,0x595773,0x896052,0x343155,0
   0x4d3e36,0x111e33,0x314050,0x2a2943,0x423038,0x557586,0x5b5e7e,0x634f56,
   0x1c2533,0xf1e7d7,0xc4b2e2,0x9ac6b1,0x171b30];
 const names = ['Dot'];
-const moves=['bounce','two-step','shimmy','twist','turn','double-turn','hop','dip'];
 const workPoses={dig:'checking the crates',prepare:'checking the next cue',mix:'lining up the handoff'};
 const feedbackMoves={spin:'turn',jump:'hop',glide:'two-step',nod:'bounce',roll:'dip'};
-function chooseMove(previous,preferences){
-  const options=moves.filter(move=>move!==previous);
-  const weights=options.map(move=>Math.exp(preferences?.get(move)??0));
-  let choice=Math.random()*weights.reduce((sum,weight)=>sum+weight,0);
-  return options.find((_,index)=>(choice-=weights[index])<=0)??options[0];
-}
 const smooth = t => t*t*(3-2*t);
 const edge = THREE.MathUtils.clamp;
 const modelUrl = name => `/models/${name}.glb`;
@@ -115,7 +109,7 @@ export function createWebGLStage(container,status) {
     pivot.add(model);pivot.visible=false;scene.add(pivot);
     const character={name,index,pivot,model,loaded:false,available:true,phones:null,motion:'bounce',
       bounds:null,screenBounds:new THREE.Box2(),
-      phrase:-1,spin:createSpinMotion(),lean:0};
+      dance:createChoreography({index}),spin:createSpinMotion()};
     return character;
   });
   async function loadPerformer(character) {
@@ -177,6 +171,7 @@ export function createWebGLStage(container,status) {
   const look=new THREE.Vector3();
   let frame={venue:0,lineup:1,showCrates:true,showTable:true,headphones:true};
   const danceClock=createDanceClock();
+  const danceCast=createDanceCast();
   const fitSleeve=createSleeveClearance();
   let cinematic=false, launch=performance.now(), previous=launch, selectedAt=-Infinity, target='';
   let collected=0, sampleAt=null, longestFrameMs=0, longFrames=0, lastScan=launch;
@@ -187,7 +182,7 @@ export function createWebGLStage(container,status) {
   const preferences=new Map();
   try {
     const saved=JSON.parse(localStorage.getItem('dot.webglDancePreferences')??'{}');
-    for(const move of moves)if(Number.isFinite(saved[move]))preferences.set(move,edge(saved[move],-1.5,1.5));
+    for(const move of DANCE_MOVES)if(Number.isFinite(saved[move]))preferences.set(move,edge(saved[move],-1.5,1.5));
   } catch {}
 
   const resize=()=> {
@@ -229,7 +224,7 @@ export function createWebGLStage(container,status) {
     if(frame.moveFeedbackId&&frame.moveFeedbackId!==feedbackId){
       feedbackId=frame.moveFeedbackId;
       const name=feedbackMoves[frame.moveFeedbackName]??frame.moveFeedbackName;
-      const move=moves.includes(name)?name:performers[0].motion;
+      const move=DANCE_MOVES.includes(name)?name:performers[0].motion;
       const direction=Math.sign(frame.moveFeedbackDirection||0);
       preferences.set(move,edge((preferences.get(move)??0)+direction*.5,-1.5,1.5));
       try {localStorage.setItem('dot.webglDancePreferences',JSON.stringify(Object.fromEntries(preferences)));} catch {}
@@ -265,41 +260,30 @@ export function createWebGLStage(container,status) {
       level:talkLevel,emotion:talkEmotion,side:Math.sign(crateX)||-1});
     let dotPose='';
     let dotDancing=false;
-    show.forEach((character,index)=>{
-      const beat=beatClock??seconds*.7, offset=character.index*.63;
-      const b=beat+offset, phrase=Math.floor(b/8);
-      if(phrase!==character.phrase){
-        character.phrase=phrase;
-        character.motion=chooseMove(character.motion,character.index===0?preferences:null);
+    danceCast(show,(character,index,avoid,rejoining)=>{
+      const lead=character.index===0;
+      const reacts=lead&&['hearing','working','speaking'].includes(talkPhase);
+      const reaches=lead&&picking;
+      const pose=character.dance(beatClock,{
+        playing:energetic,blocked:reacts||reaches,rejoining,genre:frame.currentGenre,bpm:frame.bpm,
+        energy:frame.energy,level:musicLevel,mixing:frame.mixing,transitionIn:frame.transitionIn,
+        preferences:lead?preferences:null,avoid,allowSpins:show.length===1,
+        maxX:show.length>1?.12:showCrates?.43:.56,maxDown:showTable||showCrates?.10:.13,
+        maxZ:show.length>1?.09:.18,
+      });
+      if(pose.move!=='idle')character.motion=pose.move;
+      const spinning=pose.spinPhrase!==null;
+      if(lead){
+        dotDancing=pose.move!=='idle';
+        dotPose=reaches?'lifting a record':reacts?({speaking:'speaking',working:workPoses[talkGesture]||'considering the request',hearing:'listening'}[talkPhase])
+          : dotDancing?`doing a ${pose.move.replaceAll('-',' ')} move`:'hovering';
       }
-      const phrasePhase=(b%8)/8;
-      const wave=Math.sin(b*Math.PI);
-      const breath=Math.sin(seconds*2+offset);
-      const reacts=character.index===0&&['hearing','working','speaking'].includes(talkPhase);
-      const motion=energetic&&!reacts?character.motion:'idle';
-      const spinning=(motion==='turn'||motion==='double-turn')&&!(character.index===0&&picking);
-      if(character.index===0){
-        dotDancing=motion!=='idle'&&!picking;
-        dotPose=picking?'lifting a record':reacts?({speaking:'speaking',working:workPoses[talkGesture]||'considering the request',hearing:'listening'}[talkPhase])
-          : dotDancing?`doing a ${motion.replaceAll('-',' ')} move`:'hovering';
-      }
-      const gap=show.length>1?1.68:0;
-      let x=(index-(show.length-1)*.5)*gap, y=(showCrates?2.63:showTable?1.99:1.17)+.043*breath, roll=.025*breath, yaw=.08*breath, pitch=0;
-      if(motion!=='idle'){
-        const pulse=Math.pow(.5+.5*Math.cos(b*2*Math.PI),3);
-        const intensity=edge(.12+(frame.energy||0)*.17+musicLevel*.2,.12,.39);
-        y+=intensity*pulse;
-        if(motion==='two-step'){x+=.28*wave;roll=.18*wave;}
-        if(motion==='shimmy'){yaw=.30*Math.sin(b*2*Math.PI);roll=.1*Math.cos(b*2*Math.PI);}
-        if(motion==='twist'){yaw=.75*wave;x+=.14*Math.sin(b*Math.PI/2);}
-        if(spinning){
-          const spin=smooth(edge((phrasePhase-.20)/.54,0,1));
-          yaw=(motion==='double-turn'?2:1)*spin*Math.PI*2;
-          y+=.3*Math.sin(Math.PI*edge((phrasePhase-.20)/.54,0,1));
-        }
-        if(motion==='hop')y+=.32*Math.pow(Math.max(0,wave),4);
-        if(motion==='dip'){roll=.23*wave;x+=.19*wave;}
-      }
+      const gap=show.length>1?1.92:0;
+      const breath=Math.sin(seconds*2+character.index*.63);
+      const lane=(index-(show.length-1)*.5)*gap;
+      let x=lane+pose.x;
+      let y=(showCrates?2.63:showTable?1.99:1.17)+.043*breath+pose.y;
+      let roll=.025*breath+pose.roll, yaw=(spinning?0:.08*breath)+pose.yaw, pitch=pose.pitch;
       if(character.index===0&&!picking&&!reduced){
         x+=semanticPose.x;
         y+=semanticPose.y;
@@ -316,15 +300,17 @@ export function createWebGLStage(container,status) {
         yaw+=side*.26*reach;
         roll-=side*.18*reach;
       }
+      if(show.length>1)x=edge(x,lane-.15,lane+.15);
       const pivot=character.pivot;
-      pivot.position.lerp(animationTarget.set(x,y,picking?-.4:-.28),Math.min(1,dt*7));
+      pivot.position.lerp(animationTarget.set(x,y,reaches?-.4:-.28+pose.z),Math.min(1,dt*7));
       pivot.rotation.set(dampAngle(pivot.rotation.x,pitch,dt),
-        character.spin(pivot.rotation.y,yaw,dt,spinning?phrase:null),dampAngle(pivot.rotation.z,roll,dt));
+        character.spin(pivot.rotation.y,yaw,dt,pose.spinPhrase),dampAngle(pivot.rotation.z,roll,dt));
       pivot.scale.setScalar(show.length>1?.81:1);
       if(character.phones)character.phones.visible=frame.headphones!==false;
+      return pose.move;
     });
 
-    const widthNeed=showCrates||showTable?6.2:show.length>1?5.8:4.7;
+    const widthNeed=show.length>1?6.5:showCrates||showTable?6.2:4.7;
     let distance=Math.max(8.2,widthNeed/(2*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*camera.aspect));
     let cameraX=0, cameraY=3.18, focusX=0, focusY=showCrates?1.85:showTable?1.5:1.2;
     if(cinematic&&!reduced){

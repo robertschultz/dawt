@@ -14,6 +14,7 @@ export function createSpinMotion() {
   let phrase = null;
   let origin = 0;
   let progress = 0;
+  let direction = 0;
 
   return function step(current, target, dt, spinPhrase) {
     if (spinPhrase === null) {
@@ -24,10 +25,12 @@ export function createSpinMotion() {
       phrase = spinPhrase;
       origin = Math.round(current / revolution) * revolution;
       progress = 0;
+      direction = 0;
     }
     // Beat corrections and missed frames must not reverse the authored spin.
-    progress = Math.max(progress, target);
-    return current + (origin + progress - current) * (1 - Math.exp(-dt * 16));
+    if (!direction) direction = Math.sign(target);
+    progress = Math.max(progress, target * direction);
+    return current + (origin + direction * progress - current) * (1 - Math.exp(-dt * 16));
   };
 }
 
