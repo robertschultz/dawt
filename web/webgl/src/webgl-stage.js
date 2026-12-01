@@ -4,7 +4,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createSpinMotion, createTalkMotion, dampAngle } from './talk-motion.mjs';
 import { createDanceClock } from './dance-clock.mjs';
-import { createChoreography, DANCE_MOVES } from './choreography.mjs';
+import { createChoreography, danceCast, DANCE_MOVES } from './choreography.mjs';
 import { createSleeveClearance } from './sleeve-clearance.mjs';
 
 const venues = [
@@ -259,23 +259,18 @@ export function createWebGLStage(container,status) {
       level:talkLevel,emotion:talkEmotion,side:Math.sign(crateX)||-1});
     let dotPose='';
     let dotDancing=false;
-    const castMoves=new Set(show.map(character=>character.motion));
-    show.forEach((character,index)=>{
+    danceCast(show,(character,index,avoid)=>{
       const lead=character.index===0;
       const reacts=lead&&['hearing','working','speaking'].includes(talkPhase);
       const reaches=lead&&picking;
-      castMoves.delete(character.motion);
       const pose=character.dance(beatClock,{
         playing:energetic,blocked:reacts||reaches,genre:frame.currentGenre,bpm:frame.bpm,
         energy:frame.energy,level:musicLevel,mixing:frame.mixing,transitionIn:frame.transitionIn,
-        preferences:lead?preferences:null,avoid:castMoves,allowSpins:show.length===1,
+        preferences:lead?preferences:null,avoid,allowSpins:show.length===1,
         maxX:show.length>1?.12:showCrates?.43:.56,maxDown:showTable||showCrates?.10:.13,
         maxZ:show.length>1?.09:.18,
       });
-      if(pose.move!=='idle'){
-        character.motion=pose.move;
-        castMoves.add(pose.move);
-      }
+      if(pose.move!=='idle')character.motion=pose.move;
       const spinning=pose.spinPhrase!==null;
       if(lead){
         dotDancing=pose.move!=='idle';
@@ -311,6 +306,7 @@ export function createWebGLStage(container,status) {
         character.spin(pivot.rotation.y,yaw,dt,pose.spinPhrase),dampAngle(pivot.rotation.z,roll,dt));
       pivot.scale.setScalar(show.length>1?.81:1);
       if(character.phones)character.phones.visible=frame.headphones!==false;
+      return pose.move;
     });
 
     const widthNeed=show.length>1?6.5:showCrates||showTable?6.2:4.7;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createChoreography, DANCE_MOVES } from '../src/choreography.mjs';
+import { createChoreography, danceCast, DANCE_MOVES } from '../src/choreography.mjs';
 import { createDanceClock } from '../src/dance-clock.mjs';
 import { createSpinMotion } from '../src/talk-motion.mjs';
 
@@ -72,20 +72,24 @@ test('tempo changes the choice balance without shifting the beat grid', () => {
   assert.ok(count(120) > count(158));
 });
 
-test('cast shares the beat without matching choices and stays within its workspace', () => {
-  const movers = Array.from({length:3},(_,index) => createChoreography({index,random:() => .2}));
-  let occupied = new Set();
+test('rendered cast reserves distinct choices even when every actor starts on bounce', () => {
   const options = {...house,allowSpins:false,maxX:.12,maxDown:.08,maxZ:.09};
-  for (let beat=0;beat<128;beat+=.125) {
-    const next = new Set();
-    for (const dance of movers) {
-      const pose = dance(beat,{...options,avoid:new Set([...occupied,...next])});
-      assert.ok(Math.abs(pose.x)<=.12 && pose.y>=-.08 && pose.y<=.34 && Math.abs(pose.z)<=.09);
-      assert.equal(pose.spinPhrase,null);
-      assert.ok(!next.has(pose.move));
-      next.add(pose.move);
+  for (const joinedAt of [0,2.5]) {
+    const cast = Array.from({length:3},(_,index) => ({
+      motion:'bounce',dance:createChoreography({index,random:() => 0}),
+    }));
+    for (let beat=joinedAt;beat<128;beat+=.125) {
+      const seen = new Set();
+      danceCast(cast,(performer,_index,avoid) => {
+        const pose = performer.dance(beat,{...options,avoid});
+        assert.ok(Math.abs(pose.x)<=.12 && pose.y>=-.08 && pose.y<=.34 && Math.abs(pose.z)<=.09);
+        assert.equal(pose.spinPhrase,null);
+        assert.ok(!seen.has(pose.move), `duplicate ${pose.move} at beat ${beat}`);
+        seen.add(pose.move);
+        performer.motion = pose.move;
+        return pose.move;
+      });
     }
-    occupied = next;
   }
 });
 

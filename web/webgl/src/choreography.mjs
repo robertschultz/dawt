@@ -82,6 +82,22 @@ const moves = {
 };
 
 export const DANCE_MOVES = Object.freeze(Object.keys(moves));
+const restingGrooves = ['bounce','dip','two-step','body-roll'];
+
+/** Protect both the poses already drawn and the upcoming performers' current poses. */
+export function danceCast(performers, sample) {
+  const reserved = new Map();
+  const reserve = move => reserved.set(move, (reserved.get(move) ?? 0)+1);
+  for (const performer of performers) reserve(performer.motion);
+  performers.forEach((performer,index) => {
+    const previous = performer.motion;
+    const left = reserved.get(previous)-1;
+    if (left) reserved.set(previous,left);
+    else reserved.delete(previous);
+    const move = sample(performer,index,reserved);
+    if (move !== 'idle') reserve(move);
+  });
+}
 
 function feel(genre) {
   const name = typeof genre === 'string' ? genre.toLowerCase() : '';
@@ -160,7 +176,9 @@ function writeSpin(pose, move, beat, direction, phrase) {
 /** One performer, driven by an established musical beat; never by microphone input. */
 export function createChoreography({index = 0, random = Math.random} = {}) {
   let start = null, end = 0, previous = null, current = 'bounce', serial = 0;
-  let direction = 1, travel = 1, intensity = .7, interrupted = false;
+  let direction = 1, travel = 1, intensity = .7, interrupted = false, resting;
+  const role = index % 3;
+  const neutralChoices = [...restingGrooves.slice(role),...restingGrooves.slice(0,role)];
   const history = [];
   const pose = {move: 'idle', x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0, spinPhrase: null};
 
@@ -184,20 +202,28 @@ export function createChoreography({index = 0, random = Math.random} = {}) {
     const effort = gentle ? .19 : unit(.78 * energyTarget + .22 * unit(level));
     intensity += ((gentle ? .55 : .71 + .29 * effort) - intensity) * (1 - Math.exp(-delta * .8));
     if (start === null || beat >= end || (previous !== null && beat < previous - .5)) {
-      const first = start === null || beat < (previous ?? beat) - .5;
+      const awaitingDownbeat = start !== null && start === end;
+      const first = start === null || awaitingDownbeat || beat < (previous ?? beat) - .5;
       const bar = 4 * Math.floor(beat / 4);
       // Join a running track at the next downbeat. A resumed tab must never
       // try to catch up on turns that happened before its first visible pose.
-      start = !first && beat - end < 4 ? end : beat - bar < .04 ? bar : bar + 4;
-      current = choose(random,history,feel(genre),effort,bpm,gentle,allowSpins,preferences,avoid,index);
-      history.unshift(current);
-      if (history.length > 3) history.pop();
-      const duration = random() < .65 ? 16 : effort < .55 ? 32 : 24;
-      end = start + duration + (first ? 4 * (index % 3) : 0);
-      direction = random() < .5 ? -1 : 1;
-      travel = .83 + .17 * random();
+      start = (awaitingDownbeat || !first) && beat >= end && beat - end < 4
+        ? end : beat - bar < .04 ? bar : bar + 4;
       interrupted = false;
-      serial++;
+      resting = undefined;
+      if (beat < start) {
+        current = 'bounce';
+        end = start;
+      } else {
+        current = choose(random,history,feel(genre),effort,bpm,gentle,allowSpins,preferences,avoid,index);
+        history.unshift(current);
+        if (history.length > 3) history.pop();
+        const duration = random() < .65 ? 16 : effort < .55 ? 32 : 24;
+        end = start + duration + (first ? 4 * (index % 3) : 0);
+        direction = random() < .5 ? -1 : 1;
+        travel = .83 + .17 * random();
+        serial++;
+      }
     }
     previous = beat;
 
@@ -207,7 +233,11 @@ export function createChoreography({index = 0, random = Math.random} = {}) {
       interrupted = true;
     }
     if (blocked) return pose;
-    const name = interrupted || beforePhrase ? 'bounce' : current;
+    let name = current;
+    if (interrupted || beforePhrase) {
+      resting ??= neutralChoices.find(move => !avoid?.has(move)) ?? neutralChoices[0];
+      name = resting;
+    }
     const move = moves[name];
     const blend = beforePhrase ? ease((start - beat) / .78) : ease(age / .88) * ease((end - beat) / .78);
     if (move.turns) writeSpin(pose,move,age,direction,serial);
