@@ -85,7 +85,40 @@ async function relayAudio(response,relay,query) {
   }finally{clearTimeout(expires);}
 }
 
-async function command(request,response,path,engine) {
+const SPEECH_DISPATCH_MS=400;
+const SPEECH_SETTLE_MS=1550; // Native delivery bound, lease, release envelope, and output buffer.
+
+function programSpeechRoute(audio) {
+  let browserClaims=0;
+  // A replaced Stage cannot see the prior receiver's last native lease.
+  let nativeReleaseAt=performance.now()+SPEECH_DISPATCH_MS+SPEECH_SETTLE_MS;
+  return {
+    permit(body){
+      const route=audio?.status();
+      if(!route)return false;
+      const now=Date.now();
+      if(!Number.isSafeInteger(body.observedAtMs)||body.observedAtMs>now+20||now-body.observedAtMs>220)
+        return false;
+      const remaining=Math.min(SPEECH_DISPATCH_MS,SPEECH_DISPATCH_MS+body.observedAtMs-now);
+      if(body.speaking===true){
+        if(browserClaims||route.physicalRoute!=='device'||route.browserOutput)body.speaking=false;
+        else nativeReleaseAt=Math.max(nativeReleaseAt,performance.now()+remaining+SPEECH_SETTLE_MS);
+      }
+      body.expiresAtMs=now+remaining;
+      return true;
+    },
+    async browser(request,response,claim){
+      ++browserClaims;
+      try{
+        const wait=Math.ceil(nativeReleaseAt-performance.now());
+        if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));
+        if(!request.aborted&&!response.destroyed)claim();
+      }finally{--browserClaims;}
+    },
+  };
+}
+
+async function command(request,response,path,engine,speechRoute) {
   if(request.headers.origin!==`http://${request.headers.host}`||request.headers['x-dot-afterhours']!=='1')
     return response.writeHead(403,headers).end();
   const chunks=[];
@@ -101,12 +134,15 @@ async function command(request,response,path,engine) {
     }
     const body=JSON.parse(Buffer.concat(chunks).toString());
     if(!body||typeof body!=='object'||Array.isArray(body))return json(response,400,{error:'Invalid action.'});
+    if(path==='/dj-voice'&&body.action==='program-speech'&&!speechRoute.permit(body))
+      return json(response,200,{accepted:false});
     const operation=path==='/dj-voice'?engine.voice:engine.run;
     return json(response,200,await operation(body));
   }catch(error){return json(response,error.status||400,{error:error.message});}
 }
 
 function createWebGLServer({engine=require('../src/hyphy-engine.cjs'),audio=null,relay=null}={}) {
+  const speechRoute=programSpeechRoute(audio);
   const server=createServer(async(request,response)=>{
     const address=server.address();
     const host=request.headers.host;
@@ -114,7 +150,7 @@ function createWebGLServer({engine=require('../src/hyphy-engine.cjs'),audio=null
         ||request.headers['sec-fetch-site']==='cross-site')return response.writeHead(403,headers).end();
     const [path,rawQuery]=request.url.split('?',2);
     if(request.method==='POST'&&(path==='/dj-native'||path==='/dj-voice'))
-      return command(request,response,path,engine);
+      return command(request,response,path,engine,speechRoute);
     if(request.method==='HEAD'&&files.has(path))return serve(response,files.get(path),true);
     if(request.method!=='GET')return response.writeHead(405,headers).end();
     if(files.has(path))return serve(response,files.get(path),false);
@@ -137,7 +173,7 @@ function createWebGLServer({engine=require('../src/hyphy-engine.cjs'),audio=null
         if(listener.status)return response.writeHead(listener.status,headers).end();
       }
       if(relay)return relayAudio(response,relay,query);
-      if(audio)return audio.listen(response,headers,query);
+      if(audio)return speechRoute.browser(request,response,()=>audio.listen(response,headers,query));
       return response.writeHead(503,headers).end();
     }
     if(/^\/api\/track-artwork\/[a-f0-9]{64}$/.test(path)){

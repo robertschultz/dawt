@@ -426,6 +426,7 @@ function tick() {
   const next=queued ? liveLibrary.find(item=>item.id===queued.id&&(item.artworkPath||item.artworkUrl))||queued : null;
   const talk=talkVoice.pose(clock,nativeState);
   talkMix(Boolean(talk?.duckMusic),Boolean(talk?.audibleOutput));
+  talkVoice.programSpeech(Boolean(talk?.duckMusic && frame.recordingPlaying && !nativeOutput.ready()),clock);
   const recordTarget=crateSelectionTarget(next,{
     mixing:frame.mixing||nativeState?.phase==='mixing',
     transitionIn:nextDisplay.timingMatches?frame.transitionIn:null, gesture:talk?.gesture,

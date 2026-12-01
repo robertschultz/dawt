@@ -1,3 +1,4 @@
+import { createNativeSpeech } from './native-speech.js';
 import { LiveVoiceClient, bindMicrophoneMute, delegatedProgress, finalDelegatedMessage } from '../../src/afterhours/live-voice.js';
 
 export function movementFeedback(text) {
@@ -140,8 +141,14 @@ export function bindDotVoice({button,mute,notice,label,hear,onReady=()=>{},onEng
   const input=new SpeechMeter();
   const output=new SpeechMeter();
   const requests=new Set();
+  const directSpeech=createNativeSpeech(action);
+  let directGainSupported=false;
   const session=new LiveVoiceClient({
-    request:(_,payload)=>action(payload),
+    request:async(_,payload)=>{
+      const result=await action(payload);
+      if(payload.action==='start')directGainSupported=result.nativeSpeechDucking===true;
+      return result;
+    },
     operatorSpeaking:()=>performance.now()-lastMic<250,
     onState:state=>update(state.phase,state.detail,state),
     onTranscript:({role,text})=>{
@@ -270,6 +277,9 @@ export function bindDotVoice({button,mute,notice,label,hear,onReady=()=>{},onEng
   addEventListener('pagehide',()=>{++pageGeneration;void session.disconnect();session.state('closed');});
   return {
     audio:()=>session.audio,
+    programSpeech(audible, now) {
+      directSpeech(directGainSupported && session.ready ? session.sessionId : null, audible, now);
+    },
     scene(frame, now){
       if(frame?.dancing&&frame.pose){
         lastDance=frame.pose;
