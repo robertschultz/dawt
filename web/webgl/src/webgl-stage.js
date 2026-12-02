@@ -8,6 +8,7 @@ import { createSleeveClearance } from './sleeve-clearance.mjs';
 import { createVenueRuntime } from './venue-runtime.mjs';
 import { createBoothFurniture } from './booth-furniture.mjs';
 import { createStageViews } from './stage-views.mjs';
+import { createStageSleeve } from './stage-sleeve.mjs';
 import { renderPixelRatio } from './render-scale.mjs';
 const names = ['Dot'];
 const workPoses={dig:'checking the crates',prepare:'checking the next cue',mix:'lining up the handoff'};
@@ -51,8 +52,8 @@ export function createWebGLStage(container,status) {
   key.shadow.mapSize.set(1536,1536);
   Object.assign(key.shadow.camera,{left:-5,right:5,top:5,bottom:-5,near:.2,far:22});
   key.shadow.normalBias=.033;
-  addLight(scene,0xbad0ff,.85,[6,4,1]);
-  addLight(scene,0xd9eaff,1.45,[2,4,-5]);
+  const fill=addLight(scene,0xbad0ff,.85,[6,4,1]);
+  const rim=addLight(scene,0xd9eaff,1.45,[2,4,-5]);
   const floor=new THREE.Mesh(new THREE.PlaneGeometry(66,66),
     new THREE.MeshStandardMaterial({roughness:.84,color:0x333944}));
   floor.rotation.x=-Math.PI/2;floor.position.y=-.018;floor.receiveShadow=true;scene.add(floor);
@@ -61,17 +62,15 @@ export function createWebGLStage(container,status) {
   const loader=new GLTFLoader();
   const load=async name => (await loader.loadAsync(modelUrl(name))).scene;
   const venueRuntime=createVenueRuntime({scene,floor,load,status});
-  const stageViews=createStageViews(THREE,scene,venueRuntime);
+  const stageViews=createStageViews(THREE,scene,venueRuntime,{fill,rim});
 
   const cast = object => object.traverse(item => { if(item.isMesh){item.castShadow=true;item.receiveShadow=true;} });
-  let sleeve,sleeveBounds;
   booth.add(createBoothFurniture(THREE));
   load('crates').then(model=>{crateRack.add(model);cast(model);}).catch(()=>{});
-  load('sleeve').then(model=>{
-    sleeve=model;sleeveBounds=new THREE.Box3().setFromObject(model);
-    stageViews.attach(sleeve,sleeveBounds);
-    cast(model);model.visible=false;scene.add(model);
-  }).catch(()=>{});
+  const {sleeve,jacket}=createStageSleeve(THREE);
+  const sleeveBounds=new THREE.Box3().setFromObject(sleeve);
+  stageViews.attach(sleeve,new THREE.Box3().setFromObject(jacket));
+  scene.add(sleeve);
 
   const talkMotion=createTalkMotion();
   const performers=names.map((name,index)=>{
@@ -175,7 +174,7 @@ export function createWebGLStage(container,status) {
     const cameraCut=Boolean(boothCam)!==previousOverhead;
     previousOverhead=Boolean(boothCam);
     musicLevel=THREE.MathUtils.lerp(musicLevel,playing?edge(frame.level||0,0,1):0,1-Math.exp(-dt*7));
-    const renderCamera=stageViews.frameCamera(camera,frame,seconds,reduced);
+    const renderCamera=stageViews.frameCamera(camera,frame,seconds,dt,reduced);
     venueRuntime.update(reduced?0:seconds,reduced?0:musicLevel);
     if(frame.moveFeedbackId&&frame.moveFeedbackId!==feedbackId){
       feedbackId=frame.moveFeedbackId;
@@ -201,7 +200,7 @@ export function createWebGLStage(container,status) {
     if(sleeve){
       sleeve.visible=picking;
       if(picking&&sleevePicking){
-        stageViews.poseSleeve(sleeve,sleeveShow,crateX,sleeveBaseY,boothCam,showTable,dt);
+        stageViews.poseSleeve(sleeve,sleeveShow,crateX,sleeveBaseY,boothCam,showTable,dt,reduced);
       }else if(picking){
         const lift=Math.sin(Math.PI*smooth(edge(age/2.15,0,1)));
         sleeve.position.set(crateX,sleeveBaseY+lift*.81,.4+lift*.18);
@@ -251,7 +250,7 @@ export function createWebGLStage(container,status) {
         roll+=semanticPose.roll;
       }
       if(lead&&picking){
-        const reach=sleevePicking?sleeveShow.lift:Math.sin(Math.PI*age/2.15);
+        const reach=reduced?0:sleevePicking?sleeveShow.lift:Math.sin(Math.PI*age/2.15);
         const side=Math.sign(crateX);
         const reachX=sleevePicking?sleeve?.position.x??crateX:crateX;
         x=THREE.MathUtils.lerp(x,reachX*.75,(boothCam ? .8 : .62)*reach);
@@ -289,7 +288,7 @@ export function createWebGLStage(container,status) {
       else if(talkPhase||show.length===1&&!showCrates){distance*=.85;focusY+=.19;}
     }
     if(sleevePicking&&!boothCam&&!reduced){
-      const emphasis=sleeveShow.strength;
+      const emphasis=stageViews.coverStrength();
       if(camera.aspect>=1){
         cameraX=THREE.MathUtils.lerp(cameraX,-.37,emphasis);
         focusX=THREE.MathUtils.lerp(focusX,crateX*.40+.9,emphasis);
@@ -306,6 +305,7 @@ export function createWebGLStage(container,status) {
         show.filter(character=>character.pivot.visible&&character.bounds));
     }
     if(picking&&!sleeve?.visible&&dotPose==='lifting a record')dotPose='checking the crates';
+    stageViews.presentSleeve(sleeve?.visible && sleevePicking ? sleeveShow : null);
     renderer.render(scene,renderCamera);
     renderedStage={venueIndex:mode,pose:dotPose,dancing:dotDancing,
       lineup:show.filter(character=>character.pivot.visible).reduce((mask,character)=>mask|(1<<character.index),0),

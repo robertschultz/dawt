@@ -148,16 +148,29 @@
 .sleeve-show{
   pointer-events:none;position:absolute;z-index:1;inset:0;margin:0;display:grid;
   grid-template-columns:minmax(0,min(34vw,50dvh,480px));justify-content:end;
-  align-content:center;align-items:end;gap:12px;padding:0 clamp(28px,8vw,148px) 12dvh;
-  background:linear-gradient(100deg,transparent 31%,#0a0e1880 64%,#080b15d6),
-    radial-gradient(ellipse at 82% 45%,color-mix(in srgb,var(--sleeve-accent,#49485d) 40%,transparent),transparent 69%);
-  opacity:var(--sleeve-strength,0);transform:translateY(calc((1 - var(--sleeve-strength,0))*16px));
+  align-content:center;padding:0 clamp(28px,7vw,148px) 11dvh;
+  background:linear-gradient(100deg,transparent 42%,#090c1750 66%,#080b15c9),
+    radial-gradient(ellipse at 82% 45%,color-mix(in srgb,var(--sleeve-accent,#49485d) 33%,transparent),transparent 62%);
+  opacity:var(--sleeve-strength,0);transition:opacity 170ms linear;
 }
-.sleeve-show figcaption{grid-row:2;color:#fff;text-shadow:0 2px 16px #050712;min-width:0}
-.sleeve-show figcaption strong{display:block;font-size:clamp(21px,2.3vw,36px);line-height:1.05;letter-spacing:-.03em;overflow-wrap:anywhere}
-.sleeve-show figcaption span{display:block;margin-top:6px;color:#e6e1f4;font-size:clamp(14px,1.42vw,20px);overflow-wrap:anywhere}
-.sleeve-show figcaption span:empty{display:none}
-.sleeve-art{grid-row:1;aspect-ratio:1;min-width:0;background:#101321;box-shadow:0 16px 52px #07081579}
+.sleeve-presentation{
+  display:grid;gap:15px;min-width:0;
+  transform:translateY(calc((1 - var(--sleeve-strength,0))*24px)) scale(calc(.965 + var(--sleeve-strength,0)*.035));
+  transform-origin:50% 65%;transition:transform 170ms cubic-bezier(.23,1,.32,1);
+}
+@starting-style{
+  .sleeve-show{opacity:0}
+  .sleeve-presentation{transform:translateY(24px) scale(.965)}
+}
+.sleeve-credit{color:#fff;text-shadow:0 2px 16px #050712;min-width:0}
+.sleeve-credit strong{display:block;font-size:clamp(24px,2.45vw,40px);line-height:1.06;letter-spacing:-.03em;overflow-wrap:anywhere;text-wrap:balance}
+.sleeve-credit span{display:block;margin-top:6px;color:#e6e1f4;font-size:clamp(14px,1.32vw,19px);overflow-wrap:anywhere}
+.sleeve-credit span:empty{display:none}
+.sleeve-art{
+  aspect-ratio:1;min-width:0;overflow:hidden;position:relative;border-radius:3px;
+  background:#101321;box-shadow:0 17px 44px #07081587
+}
+.sleeve-art::after{content:"";position:absolute;inset:0;border:1px solid #ffffff29;border-radius:inherit}
 .sleeve-art img{display:block;object-fit:contain;width:100%;height:100%}
 .stage[data-camera=booth]{background:#101621}
 .booth-cam-tracks{
@@ -183,15 +196,18 @@
 #booth-cam-fader::after{content:"";position:absolute;left:var(--fader-travel,0%);top:50%;width:8px;height:12px;
   transform:translate(-50%,-50%);border-radius:2px;background:#ded9fc}
 @media(max-width:640px){
-  .sleeve-show{grid-template-columns:minmax(0,min(49vw,25dvh));grid-template-rows:auto auto;
-    justify-content:center;align-content:start;gap:8px;padding:clamp(70px,9dvh,110px) 20px 0;
-    background:linear-gradient(#0b0e188a,transparent 85%),radial-gradient(ellipse at 50% 26%,color-mix(in srgb,var(--sleeve-accent,#49485d) 32%,transparent),transparent 64%)}
-  .sleeve-art{grid-row:1;grid-column:1}
-  .sleeve-show figcaption{grid-row:2;text-align:center;justify-self:center}
-  .sleeve-show figcaption strong{font-size:clamp(19px,4.8vw,27px)}
+  .sleeve-show{grid-template-columns:minmax(0,min(52vw,24dvh));justify-content:center;align-content:start;
+    padding:clamp(70px,9dvh,100px) 20px 0;
+    background:linear-gradient(#0b0e189e,transparent 66%),radial-gradient(ellipse at 50% 26%,color-mix(in srgb,var(--sleeve-accent,#49485d) 30%,transparent),transparent 61%)}
+  .sleeve-presentation{gap:10px}
+  .sleeve-credit{text-align:center}
+  .sleeve-credit strong{font-size:clamp(20px,5vw,27px)}
   .booth-cam-tracks{grid-template-columns:minmax(0,1fr) minmax(50px,.5fr) minmax(0,1fr)}
 }
-@media(prefers-reduced-motion:reduce){.sleeve-show{transform:none}}
+@media(prefers-reduced-motion:reduce){
+  .sleeve-show{transition:none}
+  .sleeve-presentation{transform:none;transition:none}
+}
 .activity-panel,.dawt-chat{
   position:fixed;inset:calc(max(12px,env(safe-area-inset-top)) + 60px) clamp(12px,2vw,28px) auto auto;
   margin:0;max-height:calc(100dvh - max(12px,env(safe-area-inset-top)) - 74px);
