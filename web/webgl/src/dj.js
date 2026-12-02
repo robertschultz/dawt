@@ -474,7 +474,7 @@ function tick() {
   frame.level=getNativeLevel();
   if(hearStream&&usingNativeOutput)syncStreamAudioControls();
   const nextDisplay=upNext({currentId:frame.currentRecord,program:follow?.program,
-    queue:nativeState,playing:frame.recordingPlaying});
+    queue:nativeState,playing:frame.recordingPlaying,paused:frame.transportPaused});
   const queued=nextDisplay.upcoming;
   const next=queued ? liveLibrary.find(item=>item.id===queued.id&&(item.artworkPath||item.artworkUrl))||queued : null;
   const camera=cameraControls.update({session:nativeState,program:follow?.program,next,telemetry:follow?.booth});
