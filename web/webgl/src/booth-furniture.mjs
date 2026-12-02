@@ -16,7 +16,7 @@ function noise(x,y) {
   return near*(1-t)+far*t;
 }
 
-function walnutVeneer(THREE) {
+function woodVeneer(THREE) {
   const width=512, height=160;
   const pixels=new Uint8Array(width*height*4);
   for(let y=0;y<height;y++){
@@ -27,10 +27,10 @@ function walnutVeneer(THREE) {
       const growth=noise(2.1*u,42*warped);
       const fine=noise(11*u,113*warped);
       const pore=Math.pow(noise(58*u,92*warped),9);
-      const stain=18*(noise(4*u,5*v)-.5)+29*(growth-.5)+19*(fine-.5)-24*pore;
+      const stain=12*(noise(4*u,5*v)-.5)+20*(growth-.5)+12*(fine-.5)-18*pore;
       const i=(y*width+x)*4;
-      pixels[i]=124+stain;
-      pixels[i+1]=75+.86*stain;
+      pixels[i]=144+stain;
+      pixels[i+1]=79+.86*stain;
       pixels[i+2]=49+.68*stain;
       pixels[i+3]=255;
     }
@@ -45,85 +45,137 @@ function walnutVeneer(THREE) {
   return texture;
 }
 
+function cabinetBack(THREE, width, height, x, y, z, lit) {
+  const geometry=new THREE.PlaneGeometry(width,height);
+  geometry.translate(x,y,z);
+  const uv=geometry.getAttribute('uv');
+  const low=new THREE.Color(0x1d100d);
+  const high=new THREE.Color(lit?0xffa24b:0x3d251a);
+  const colors=[];
+  for(let i=0;i<uv.count;i++){
+    const color=low.clone().lerp(high,uv.getY(i));
+    colors.push(color.r,color.g,color.b);
+  }
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  return geometry;
+}
+
+function addShelfRecords(THREE,booth,bays,bayWidth,firstBay,shelves) {
+  const palette=[0xbda68d,0xd0c2ad,0x998d7f,0x343339,0x69473e,0x454341,
+    0xb4a689,0x272426,0x9c9d93,0x58615e,0xc0afa1,0x806f61];
+  const records=[];
+  for(const [row,shelf] of shelves.entries()){
+    for(let bay=0;bay<bays;bay++){
+      const side=(bay+row*3)%5===0?-1:1;
+      const center=firstBay+(bay+.5)*bayWidth;
+      const count=12+(bay*5+row*7)%7;
+      const tilt=side*(.105+.22*lattice(bay,row+37));
+      const base=center+side*(.055+.025*lattice(bay,row+19));
+      for(let i=0;i<count;i++){
+        const seed=bay*27+i;
+        const thickness=.011+.013*lattice(seed,row+8);
+        const height=.224+(row===0?.024:.047)*lattice(seed,row+17);
+        const x=base+(i-(count-1)/2)*.020;
+        const z=.787+.072*lattice(seed,row+23);
+        const angle=tilt+(.5-lattice(seed,row+31))*.075;
+        const bottom=Math.cos(angle)*height/2+Math.abs(Math.sin(angle))*thickness/2;
+        records.push({x,y:shelf+bottom,z,angle,thickness,height,
+          color:palette[Math.floor(lattice(seed,row+11)*palette.length)%palette.length]});
+      }
+    }
+  }
+
+  const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),
+    new THREE.MeshStandardMaterial({name:'Paper record jacket spines',roughness:.86}),records.length);
+  const jacket=new THREE.Object3D();
+  const tint=new THREE.Color();
+  for(const [i,record] of records.entries()){
+    jacket.position.set(record.x,record.y,record.z);
+    jacket.rotation.z=record.angle;
+    jacket.scale.set(record.thickness,record.height,.212);
+    jacket.updateMatrix();
+    mesh.setMatrixAt(i,jacket.matrix);
+    mesh.setColorAt(i,tint.setHex(record.color));
+  }
+  mesh.name='Vinyl library';
+  mesh.receiveShadow=true;
+  booth.add(mesh);
+}
+
 export function createBoothFurniture(THREE) {
   const booth=new THREE.Group();
-  booth.name='Walnut and graphite record booth';
+  booth.name='Wood record library and booth';
+  const width=5.14, depth=1.37, centerX=-.01, centerZ=.280;
+  const front=centerZ+depth/2;
+  const bays=8, sideWall=.066;
+  const firstBay=centerX-width/2+sideWall;
+  const innerWidth=width-sideWall*2;
+  const bayWidth=innerWidth/bays;
+  const shelves=[.105,.398];
   const parts=new Map();
-  const walnut=new THREE.MeshPhysicalMaterial({
-    name:'Satin walnut veneer',map:walnutVeneer(THREE),roughness:.49,clearcoat:.12,clearcoatRoughness:.52,
+  const wood=new THREE.MeshStandardMaterial({
+    name:'Satin wood veneer',map:woodVeneer(THREE),roughness:.52,
   });
-  const powdercoat=new THREE.MeshStandardMaterial({
-    name:'Graphite powdercoat',color:0x29292a,metalness:.34,roughness:.64,
+  const graphite=new THREE.MeshStandardMaterial({
+    name:'Recessed graphite',color:0x1c1b20,metalness:.25,roughness:.61,
   });
-  const champagne=new THREE.MeshPhysicalMaterial({
-    name:'Brushed champagne alloy',color:0xa28767,metalness:.81,roughness:.43,anisotropy:.35,
+  const receiver=new THREE.MeshStandardMaterial({
+    name:'Black receiver glass',color:0x131418,metalness:.17,roughness:.29,
   });
-  const shadow=new THREE.MeshStandardMaterial({name:'Recess',color:0x0e0d0d,roughness:.89});
-  const face=new THREE.MeshStandardMaterial({name:'Inset graphite',color:0x232227,roughness:.59,metalness:.30});
-  const pad=new THREE.MeshStandardMaterial({name:'Foot pads',color:0x191717,roughness:.97});
+  const lamp=new THREE.MeshBasicMaterial({name:'Receiver indicator',color:0xb3d3f4});
+  const backing=new THREE.MeshBasicMaterial({name:'Cabinet interior light',vertexColors:true});
 
-  function keep(material,geometry) {
+  function keep(material,geometry,shadow=true) {
     if(geometry.index){
       const indexed=geometry;
       geometry=geometry.toNonIndexed();
       indexed.dispose();
     }
-    if(!parts.has(material))parts.set(material,[]);
-    parts.get(material).push(geometry);
+    if(!parts.has(material))parts.set(material,{geometries:[],shadow});
+    parts.get(material).geometries.push(geometry);
   }
 
-  function box(material,width,height,depth,radius,x,y,z) {
-    const geometry=new RoundedBoxGeometry(width,height,depth,3,radius);
+  function box(material,w,h,d,r,x,y,z) {
+    const geometry=new RoundedBoxGeometry(w,h,d,2,r);
     keep(material,geometry.translate(x,y,z));
   }
 
-  function pin(material,radius,length,x,y,z,turnToFace=false) {
-    const geometry=new THREE.CylinderGeometry(radius,radius,length,16);
-    if(turnToFace)geometry.rotateX(Math.PI/2);
-    keep(material,geometry.translate(x,y,z));
-  }
-
-  // The work surface preserves the previous Y=.879 support plane and crate footprint.
-  box(walnut,5.14,.106,1.37,.050,-.01,.826,.280);
-  box(shadow,4.99,.027,1.288,.013,-.01,.769,.275);
-  box(champagne,4.93,.014,1.254,.007,-.01,.754,.271);
-  box(powdercoat,4.75,.465,1.105,.096,0,.519,.261);
-  box(powdercoat,4.57,.035,1.02,.015,0,.291,.245);
-
-  // An inset face and a single recessed pull keep the silhouette clean.
-  box(shadow,4.51,.327,.042,.021,0,.527,.808);
-  box(face,4.45,.285,.029,.014,0,.518,.825);
-  box(shadow,3.65,.040,.017,.0085,0,.592,.842);
-  box(champagne,3.60,.011,.014,.0055,0,.576,.849);
+  // The crate and camera layouts share the original .879 support height.
+  box(wood,width,.051,depth,.008,centerX,.8535,centerZ);
+  box(graphite,width-.088,.028,depth-.07,.004,centerX,.706,centerZ);
+  box(graphite,width-.105,.066,depth-.115,.008,centerX,.033,centerZ);
   for(const side of [-1,1]){
-    const x=side*2.075;
-    pin(shadow,.032,.014,x,.511,.843,true);
-    pin(champagne,.022,.015,x,.511,.851,true);
-    box(shadow,.024,.005,.004,.002,x,.511,.860);
+    box(wood,sideWall,.762,depth,.006,centerX+side*(width-sideWall)/2,.448,centerZ);
+    const cheekWidth=(width-1.16)/2;
+    box(wood,cheekWidth,.118,depth,.006,centerX+side*(width-cheekWidth)/2,.776,centerZ);
   }
 
-  // The rear cable bay and tapered legs are visible from the orbiting camera.
-  box(face,3.93,.216,.027,.013,0,.510,-.295);
-  box(shadow,1.11,.073,.023,.011,0,.569,-.309);
-  const up=new THREE.Vector3(0,1,0);
-  for(const side of [-1,1]){
-    for(const front of [false,true]){
-      const foot=new THREE.Vector3(side*1.973,.062,front?.704:-.217);
-      const mount=new THREE.Vector3(side*1.790,.320,front?.622:-.138);
-      const delta=mount.clone().sub(foot);
-      const geometry=new THREE.CylinderGeometry(.064,.043,delta.length(),10);
-      geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up,delta.normalize()));
-      const center=foot.clone().lerp(mount,.5);
-      keep(powdercoat,geometry.translate(center.x,center.y,center.z));
-      pin(champagne,.047,.030,foot.x,.047,foot.z);
-      pin(pad,.058,.033,foot.x,.018,foot.z);
-    }
+  box(graphite,1.16,.118,depth-.024,.005,centerX,.776,centerZ-.012);
+  box(receiver,1.126,.093,.013,.004,centerX,.776,front-.022);
+  for(const [x,r] of [[-.34,.014],[-.005,.029],[.29,.012],[.40,.012]]){
+    const knob=new THREE.CylinderGeometry(r,r,.012,16);
+    knob.rotateX(Math.PI/2);
+    keep(graphite,knob.translate(centerX+x,.775,front-.012));
   }
+  box(lamp,.009,.004,.002,.001,centerX+.33,.757,front-.014);
 
-  for(const [material,geometries] of parts){
+  for(const shelf of shelves){
+    box(wood,innerWidth,.039,depth-.020,.004,centerX,shelf-.0195,centerZ-.01);
+  }
+  for(let i=1;i<bays;i++){
+    box(wood,.031,.601,depth-.030,.004,firstBay+i*bayWidth,.402,centerZ-.015);
+  }
+  box(wood,innerWidth,.601,.045,.004,centerX,.402,centerZ-depth/2+.0225);
+  // Bake the warm upper-bay lighting into the interior panels so the cabinet
+  // reads the same in every venue without adding per-frame lights or shadows.
+  keep(backing,cabinetBack(THREE,innerWidth,.268,centerX,.239,.490,false),false);
+  keep(backing,cabinetBack(THREE,innerWidth,.303,centerX,.550,.490,true),false);
+  addShelfRecords(THREE,booth,bays,bayWidth,firstBay,shelves);
+
+  for(const [material,{geometries,shadow}] of parts){
     const mesh=new THREE.Mesh(mergeGeometries(geometries),material);
-    mesh.castShadow=true;
-    mesh.receiveShadow=true;
+    mesh.castShadow=shadow;
+    mesh.receiveShadow=shadow;
     booth.add(mesh);
     for(const geometry of geometries)geometry.dispose();
   }
