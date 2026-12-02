@@ -19,8 +19,20 @@ const liveTranscriptFrameMs=200;
 const framedTranscript=({startMs,endMs})=>startMs%liveTranscriptFrameMs===0&&endMs-startMs===liveTranscriptFrameMs;
 const nameWord=String.raw`\p{Lu}[\p{L}\p{M}\p{N}'’-]*`;
 const namedPlay=new RegExp(String.raw`^(?:(?:[Cc]an|[Cc]ould|[Ww]ould) you )?(?:[Pp]lease )?(?:[Pp]lay|[Ss]tart playing) (${nameWord}(?: ${nameWord}){0,2})(?:, please)?\.?$`,'u');
+const immediateMusic=/^(?:play(?: me)?|start playing|put on) (.+)$/u;
+const boundedMusic=/\b(?:after|before|later|when|once|until|unless|if|never|not|then|or|only|for|album|next|stop|pause|skip|seconds?|minutes?|hours?)\b/u;
 
-function directTransport(text,parts,previousEndMs){
+function explicitMusic(text, styles) {
+  if (/[?!]/u.test(text)) return false;
+  const subject = immediateMusic.exec(transportWords(text))?.[1]
+    .replace(/^(?:a|an|some) /u,'').replace(/(?:,)? (?:right )?now$/u,'');
+  if (!subject || !/^[\p{L}\p{M}\p{N} &'’–-]{1,100}$/u.test(subject) || boundedMusic.test(subject)) return false;
+  // Plain styles come from Engine. Explicit musical nouns also qualify and
+  // preserve the speaker's mood, era or genre description for interpretation.
+  return styles.has(subject) || /(?:^| )(?:music|set|mix)$/u.test(subject);
+}
+
+function directTransport(text,parts,previousEndMs,styles){
   if(explicitStop(text))return {text:'stop the music'};
   const words=transportWords(text);
   if(/^(?:mix|transition) (?:right )?now$/.test(words) ||
@@ -37,7 +49,7 @@ function directTransport(text,parts,previousEndMs){
     return !prev||(part.startMs>=prev.endMs&&part.startMs-prev.endMs<=maxGapMs);
   }))return null;
   const subject=namedPlay.exec(text)?.[1];
-  if(subject&&!/\b(?:play|start|stop|pause|skip|mix|transition)\b/i.test(subject)){
+  if((subject&&!/\b(?:play|start|stop|pause|skip|mix|transition)\b/i.test(subject))||explicitMusic(text,styles)){
     return {text, settleMs:950};
   }
   return null;
@@ -78,6 +90,7 @@ export class LiveVoiceClient {
     Object.assign(this,{request,onState,onTranscript,onDelegate,operatorSpeaking,mediaDevices,Peer,audio});
     this.phase='idle';this.generation=0;this.input=[];this.pendingInput=[];this.routedThroughMs=-Infinity;
     this.isMuted=false;this.audioBlocked=false;
+    this.musicStyles=new Set();
     this.latestContext='';this.seen=new Set();this.delegations=new Set();this.inputSpans=new Set();
     if(audio){audio.autoplay=true;audio.setAttribute('playsinline','');}
   }
@@ -94,6 +107,7 @@ export class LiveVoiceClient {
     if(this.startPending||!['idle','error','closed'].includes(this.phase))return;
     this.startPending=true;this.sessionId=null;this.expiresAt=null;this.startedAt=null;this.maxSeconds=1800;
     this.isMuted=false;this.audioBlocked=false;this.endDetail='';
+    this.musicStyles.clear();
     const generation=++this.generation;this.finalized=false;this.ready=false;this.input=[];this.pendingInput=[];this.routedThroughMs=-Infinity;
     this.latestContext='';this.seen.clear();this.delegations.clear();this.inputSpans.clear();this.waitingDelegation=null;
     this.state('connecting','Requesting microphone…');
@@ -127,6 +141,7 @@ export class LiveVoiceClient {
       if(generation!==this.generation){await this.closeRemote(result.session.id,true);return;}
       this.sessionId=result.session.id;this.expiresAt=result.expiresAt;
       this.maxSeconds=result.maxSeconds||120;this.startedAt=result.startedAt||this.expiresAt-this.maxSeconds;
+      this.musicStyles=new Set(Array.isArray(result.musicStyles)?result.musicStyles:[]);
       if(result.clientLeaseSeconds){
         const sessionId=this.sessionId;
         this.leaseTimer=setInterval(()=>{
@@ -199,7 +214,7 @@ export class LiveVoiceClient {
   scheduleDelegation(){
     clearTimeout(this.dispatchTimer);
     const text=this.pendingInput.map(part=>part.text).join('').trim();
-    const transport=directTransport(text,this.pendingInput,this.routedThroughMs);
+    const transport=directTransport(text,this.pendingInput,this.routedThroughMs,this.musicStyles);
     if(!this.waitingDelegation&&!transport)return;
     const delay=this.waitingDelegation?(text?720:1050):transport.settleMs??720;
     this.dispatchTimer=setTimeout(()=>this.flushDelegation(),delay);
@@ -210,7 +225,7 @@ export class LiveVoiceClient {
     if(this.operatorSpeaking()){this.scheduleDelegation();return;}
     const waiting=this.waitingDelegation;
     const text=this.pendingInput.map(part=>part.text).join('').trim();
-    const transport=directTransport(text,this.pendingInput,this.routedThroughMs);
+    const transport=directTransport(text,this.pendingInput,this.routedThroughMs,this.musicStyles);
     this.waitingDelegation=null;
     if(waiting&&this.pendingInput.length){
       // A creation offset can disprove the association, but cannot identify a

@@ -1,6 +1,7 @@
 import { crateRecords, crateSelectionTarget } from './crate-records.mjs';
 import { createWebGLStage } from './webgl-stage.js';
 import { resolveActivity, searchCounts } from '../../src/dj-activity.js';
+import { createActivityHistory } from './activity-history.mjs';
 import { bindDotVoice } from './dj-voice.js';
 import { bindDawtChat } from './dj-chat.js';
 import { createNowRecord } from '../../src/now-record.js';
@@ -47,6 +48,9 @@ const boothPanel = by('booth-panel');
 const activityPanel = by('dj-activity');
 const activityStatus = by('activity-status');
 const activityDetail = by('activity-detail');
+const activityHistoryList = by('activity-history-list');
+const activityHistoryEmpty = by('activity-history-empty');
+const activityHistory = createActivityHistory();
 const expand = by('expand');
 const transport = by('transport');
 const mix = by('mix');
@@ -68,6 +72,7 @@ let hearStream=soundPreference===true;
 let cinematic = false;
 let operation = null;
 let activityKey = '';
+let renderedActivityHistory;
 let agentActivity = null;
 let agentActivityAt = -Infinity;
 let activityPolling;
@@ -333,6 +338,8 @@ async function pollNative() {
     const current=data.program;
     if(!response.ok||!data.state)throw Error('Hyphy Engine is offline. Start the local engine to use music and Talk.');
     nativeState=data.state;
+    activityHistory.native(nativeState.events);
+    renderActivityHistory();
     const receivedAt=performance.now();
     const sample=programSample(current,follow?.sample,receivedAt,Date.now());
     const nextFollow={program:current,telemetry:data.telemetry,receivedAt,sample};
@@ -410,6 +417,7 @@ activityPanel.addEventListener('toggle',()=>{
   agentActivity=null;
   agentActivityAt=-Infinity;
   if(!activityPanel.matches(':popover-open'))return;
+  renderActivityHistory();
   const poll=activityPolling=new AbortController();
   void pollNative();
   void pollAgentActivity(poll.signal);
@@ -423,10 +431,38 @@ async function pollAgentActivity(signal) {
     if(!signal.aborted){
       agentActivity=current;
       agentActivityAt=performance.now();
+      activityHistory.planner(current.rounds);
+      renderActivityHistory();
     }
   }catch{}finally{
     if(!signal.aborted)setTimeout(()=>{if(!signal.aborted)void pollAgentActivity(signal);},850);
   }
+}
+
+function renderActivityHistory() {
+  if(!activityPanel.matches(':popover-open'))return;
+  const rows=activityHistory.read();
+  if(rows===renderedActivityHistory)return;
+  renderedActivityHistory=rows;
+  activityHistoryEmpty.hidden=Boolean(rows.length);
+  activityHistoryList.hidden=!rows.length;
+  const existing=new Map(Array.from(activityHistoryList.children, node=>[node.dataset.activityKey,node]));
+  const nodes=rows.map(({key,title,detail})=>{
+    if(existing.has(key))return existing.get(key);
+    const row=document.createElement('li');
+    row.dataset.activityKey=key;
+    const label=document.createElement('strong');
+    const description=document.createElement('p');
+    label.textContent=title;
+    description.textContent=detail;
+    row.append(label,description);
+    return row;
+  });
+  nodes.forEach((node,index)=>{
+    const current=activityHistoryList.children[index];
+    if(current!==node)activityHistoryList.insertBefore(node,current??null);
+  });
+  while(activityHistoryList.children.length>nodes.length)activityHistoryList.lastElementChild.remove();
 }
 
 function tick() {

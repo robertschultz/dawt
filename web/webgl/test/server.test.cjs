@@ -39,7 +39,7 @@ test('public model manifest contains actual sources and covers the venue catalog
   const dir=join(__dirname,'..');
   const stageModels=venueCatalog.flatMap(venue=>venue.asset?[venue.asset]:[]);
   assert.deepEqual(new Set(Object.keys(models)),new Set([
-    ...stageModels,'dot','dot-headphones','booth','crates','sleeve',
+    ...stageModels,'dot','dot-headphones','crates','sleeve',
   ]));
   assert.equal(new Set(venueCatalog.map(venue=>venue.id)).size,venueCatalog.length);
   for(const retired of [2,6,10,15,20]){
