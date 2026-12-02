@@ -360,9 +360,9 @@ test('guard summaries distinguish one spare deck, an unknown guard, and an ordin
 
 test('Activity follows a Curator lookup and explains an automatic mix hold', async () => {
   const {resolveActivity} = await import('../dj-activity.js');
-  const activity = async (playing, recordingPlaying=playing) => resolveActivity({isNative: true,
+  const activity = async (playing, recordingPlaying=playing, currentRecord) => resolveActivity({isNative: true,
     state: (await adapter.getState()).state, agent: {evaluating: true, message: 'Old agent activity'},
-    frame: {playing, recordingPlaying}});
+    frame: {playing, recordingPlaying, currentRecord}});
 
   Object.assign(session, {active: true, phase: 'playing', copilot: {mode: 'leading'},
     catalogSearch: {status: 'error', message: 'Old catalog error'},
@@ -394,9 +394,12 @@ test('Activity follows a Curator lookup and explains an automatic mix hold', asy
   session.events = [{kind: 'queue', reason: 'verified-exit', text: holdReason}];
   assert.equal((await adapter.getState()).state.rolling.detail, undefined);
   session.message = holdReason;
-  assert.deepEqual(await activity(false, true), {title: 'Automatic mixing paused', detail: holdReason, busy: false});
-  assert.deepEqual(await activity(false), {title: 'Automatic mixing paused',
-    detail: 'No verified transition was available.', busy: false});
+  session.index = 0;
+  assert.deepEqual(await activity(false, true, ids[0]), {title: 'Automatic mixing paused', detail: holdReason, busy: false});
+  const ended = {title: 'Automatic mixing paused', detail: 'No verified transition was available.', busy: false};
+  assert.deepEqual(await activity(false, false, ids[0]), ended);
+  assert.deepEqual(await activity(true, true, ids[1]), ended);
+  assert.deepEqual(await activity(true), ended);
   session.phase = 'stopped';
   assert.equal((await adapter.getState()).state.rolling, false);
   assert.deepEqual(requests(), []);

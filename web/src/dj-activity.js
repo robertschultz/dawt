@@ -48,10 +48,14 @@ export function resolveActivity({isNative,state,agent,nativeError,operation,fram
 
   if(isNative&&state){
     const rolling=state.rolling?.reason;
-    if(rolling==='verified-exit')return item('Automatic mixing paused',
-      (frame.recordingPlaying??frame.playing)
-        ?state.rolling.detail||'No verified transition was available. The current track is still playing.'
-        :'No verified transition was available.');
+    if(rolling==='verified-exit'){
+      const sameRecord=frame.currentRecord&&frame.currentRecord===state.rolling.currentId;
+      const heldRecordPlaying=(frame.recordingPlaying??frame.playing)&&(sameRecord||!state.rolling.currentId);
+      const detail=sameRecord&&heldRecordPlaying?state.rolling.detail:'';
+      return item('Automatic mixing paused',detail||(heldRecordPlaying
+        ?'No verified transition was available. The current track is still playing.'
+        :'No verified transition was available.'));
+    }
     const search=state.search;
     if(searching(search)){
       const record=[search.latest?.title,search.latest?.artist].filter(Boolean).join(' · ');
