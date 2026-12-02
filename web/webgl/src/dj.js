@@ -496,8 +496,9 @@ function tick() {
   stage.dataset.music=JSON.stringify({source:'native',...payload,gesture,gestureId,musicGain:nativeOutput.audio.volume,
     audio:hearStream&&usingNativeOutput?nativeOutput.diagnostics():null});
   const recordKey=frame.recordFinished?'':frame.currentRecord;
+  const recordMotion=frame.recordFinished||frame.transportPaused?false:frame.recordingPlaying||null;
   recordDisplay.warm(next?.artworkPath||next?.artworkUrl);
-  recordDisplay.present(recordKey,recordKey?frame.artworkUrl:'',frame.recordingPlaying,frame.artworkFallback);
+  recordDisplay.present(recordKey,recordKey?frame.artworkUrl:'',recordMotion,frame.artworkFallback);
   setHidden(by('now-playing'),camera.boothCam||!frame.trackTitle||
     !(camera.cinematic||by('native-hud').checked)||frame.recordFinished);
   const trackDisplay=[frame.trackTitle,frame.trackArtist,frame.trackPaused].join('\u001f');

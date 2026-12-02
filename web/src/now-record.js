@@ -1,3 +1,5 @@
+const SPIN_GRACE_MS=1000;
+
 function coverScale(image) {
   const size=80;
   const canvas=document.createElement('canvas');
@@ -45,6 +47,21 @@ export function createNowRecord(stage) {
   carrier.append(face);
   stage.append(carrier);
 
+  // CSS animations restart when a camera mode hides a parent. Keep one
+  // independent transform timeline, even when the record is temporarily hidden.
+  const spin=face.animate({transform:['rotate(0turn)','rotate(1turn)']},{duration:3200,iterations:Infinity});
+  spin.pause();
+  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  let lastPlayingAt=-Infinity, wantsSpin=false, spinning=false;
+  function updateSpin() {
+    const shouldSpin=wantsSpin&&!reducedMotion.matches;
+    if(shouldSpin===spinning)return;
+    spinning=shouldSpin;
+    if(spinning)spin.play();
+    else spin.pause();
+  }
+  reducedMotion.addEventListener('change',updateSpin);
+
   let displayedKey='', preferredUrl='', alternateUrl='';
   let retries=0, retryAt=0;
   let cover, preload;
@@ -87,8 +104,15 @@ export function createNowRecord(stage) {
   }
 
   function present(key,url,playing,fallback='') {
-    stage.hidden=!key;
-    carrier.classList.toggle('spinning',Boolean(key&&playing));
+    const hidden=!key;
+    if(stage.hidden!==hidden)stage.hidden=hidden;
+    const now=performance.now();
+    if(key&&playing===true)lastPlayingAt=now;
+    else if(playing===false||(key&&key!==displayedKey))lastPlayingAt=-Infinity;
+    wantsSpin=now-lastPlayingAt<SPIN_GRACE_MS;
+    updateSpin();
+    // An unknown sample does not clear artwork for the same on-air recording.
+    if(playing===null&&(!key||(key===displayedKey&&!url)))return;
     const fallbackChanged=alternateUrl!==fallback;
     alternateUrl=fallback;
     if(key!==displayedKey||url!==preferredUrl||(fallbackChanged&&fallback&&cover?.hidden)){
@@ -96,7 +120,7 @@ export function createNowRecord(stage) {
       preferredUrl=url;
       retries=retryAt=0;
       show(url);
-    }else if(retryAt&&performance.now()>=retryAt){
+    }else if(retryAt&&now>=retryAt){
       // A cover can be published before the provider fetch has completed.
       retryAt=0;
       show(preferredUrl);
