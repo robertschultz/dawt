@@ -8,6 +8,7 @@ import { createSleeveClearance } from './sleeve-clearance.mjs';
 import { createVenueRuntime } from './venue-runtime.mjs';
 import { createBoothFurniture } from './booth-furniture.mjs';
 import { createStageViews } from './stage-views.mjs';
+import { createStageSleeve } from './stage-sleeve.mjs';
 import { renderPixelRatio } from './render-scale.mjs';
 const names = ['Dot'];
 const workPoses={dig:'checking the crates',prepare:'checking the next cue',mix:'lining up the handoff'};
@@ -64,14 +65,12 @@ export function createWebGLStage(container,status) {
   const stageViews=createStageViews(THREE,scene,venueRuntime,{fill,rim});
 
   const cast = object => object.traverse(item => { if(item.isMesh){item.castShadow=true;item.receiveShadow=true;} });
-  let sleeve,sleeveBounds;
   booth.add(createBoothFurniture(THREE));
   load('crates').then(model=>{crateRack.add(model);cast(model);}).catch(()=>{});
-  load('sleeve').then(model=>{
-    sleeve=model;sleeveBounds=new THREE.Box3().setFromObject(model);
-    stageViews.attach(sleeve,sleeveBounds);
-    cast(model);model.visible=false;scene.add(model);
-  }).catch(()=>{});
+  const {sleeve,jacket}=createStageSleeve(THREE);
+  const sleeveBounds=new THREE.Box3().setFromObject(sleeve);
+  stageViews.attach(sleeve,new THREE.Box3().setFromObject(jacket));
+  scene.add(sleeve);
 
   const talkMotion=createTalkMotion();
   const performers=names.map((name,index)=>{
