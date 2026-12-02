@@ -4,6 +4,7 @@ const labels = {
   preparing: 'Preparing the next track',
   searching: 'Finding a track',
   stalled: 'Track preparation stalled',
+  unverified: 'No verified next track',
   held: 'Queue on hold',
   awaiting: 'Awaiting next track',
 };
@@ -46,7 +47,7 @@ export function upNext({ currentId, program, queue, playing, paused }) {
     else if (['queued', 'searching', 'reading'].includes(search)) state = 'searching';
     else if (preparation === 'blocked') state = 'stalled';
     else if (rolling === 'searching' || rolling === 'ranking') state = 'searching';
-    else if (!preparation && rolling === 'held') state = 'held';
+    else if (!preparation && rolling === 'held') state = 'unverified';
     else state = 'awaiting';
   }
 

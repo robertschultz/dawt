@@ -124,11 +124,16 @@ test('a stale session or inactive set cannot lend titles or preparation status',
   assert.equal(project({ next: 1, order: [tracks[0], tracks[0]] }).recordingId, '');
 });
 
-test('a held active queue can explain progress without inventing a track', () => {
+test('an active queue without a verified successor can resume search and preparation', () => {
   const held = { order: tracks.slice(0, 1), rolling: { status: 'held' } };
-  assert.equal(project(held).label, 'Queue on hold');
+  const rows = [project(held), project({ ...held, search: { status: 'reading' } }),
+    project({ ...held, stagedStatus: 'ready' }), project({ ...held, next: 1, order: tracks })];
+  assert.deepEqual(rows.map(row => row.label), [
+    'No verified next track', 'Finding a track', 'Preparing the next track', 'Two · Fixture Artist',
+  ]);
+  assert.ok(rows.every(row => row.visible));
+  assert.deepEqual(rows.map(row => row.recordingId), ['', '', '', '1']);
   assert.equal(project({ ...held, stagedStatus: 'blocked' }).label, 'Track preparation stalled');
-  assert.equal(project({ ...held, stagedStatus: 'ready' }).state, 'preparing');
   assert.equal(project({ ...held, stagedStatus: 'needs-review' }).state, 'awaiting');
 });
 
@@ -151,7 +156,7 @@ test('finished analysis does not mask a new search or hold', () => {
   const tail = { order: tracks.slice(0, 1), analysis: { status: 'ready' } };
   assert.equal(project({ ...tail, search: { status: 'reading' } }).state, 'searching');
   assert.equal(project({ ...tail, rolling: { status: 'ranking' } }).state, 'searching');
-  assert.equal(project({ ...tail, rolling: { status: 'held' } }).state, 'held');
+  assert.equal(project({ ...tail, rolling: { status: 'held' } }).state, 'unverified');
   assert.equal(project({ ...tail, rolling: { status: 'preparing' } }).state, 'awaiting');
   assert.equal(project({ ...tail, analysis: { status: 'blocked' } }).state, 'awaiting');
 });
