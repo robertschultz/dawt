@@ -93,6 +93,7 @@ let activityPolling;
 let trackKey = '';
 const crateVisibility = by('show-crates');
 const tableVisibility = by('show-table');
+const virtualDJIdeas = by('virtualdj-ideas');
 const venue = by('venue');
 installVenueOptions(venue);
 const venueNames = new Map(Array.from(venue.options,option=>[Number(option.value),option.textContent]));
@@ -223,6 +224,9 @@ freshSet.addEventListener('click',()=>{
   const {id:sessionId,startedAt=null,planId,queueTotal}=nativeState;
   void nativeAction({action:'new-set',expected:{sessionId,startedAt,planId,queueTotal}});
 });
+virtualDJIdeas.addEventListener('change',()=>void nativeAction({
+  action:'virtualdj-ideas',enabled:virtualDJIdeas.checked
+}));
 async function nativeAction(payload, reaction) {
   if (busy) return;
   mutationRevision++;
@@ -243,7 +247,8 @@ async function nativeAction(payload, reaction) {
       follow=null;
       followKey=nativeKey='';
     }
-    notice(state.message || 'Hyphy Engine accepted the action');
+    if(payload.action==='virtualdj-ideas')notice(state.virtualDJIdeas?.enabled ? 'VirtualDJ Ideas enabled' : 'VirtualDJ Ideas disabled');
+    else notice(state.message || 'Hyphy Engine accepted the action');
     renderLibrary();
   } catch(error){
     nativeError=error.message;
@@ -307,6 +312,10 @@ function renderLibrary() {
   }
 }
 function updateButtons() {
+  const ideas=nativeState?.virtualDJIdeas;
+  setHidden(by('virtualdj-ideas-option'),!ideas);
+  virtualDJIdeas.disabled=busy||!ideas;
+  if(!busy&&ideas)virtualDJIdeas.checked=ideas.enabled;
   const livePlay=Boolean(follow?.program?.playing);
   const running=livePlay||Boolean(nativeState?.active&&!['discovering','catalog-ready'].includes(nativeState.phase));
   const size=nativeState?.queueTotal??nativeState?.order?.length??0;
