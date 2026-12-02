@@ -36,3 +36,36 @@ test('the canonical adapter accepts both authenticated service identities', asyn
   await assert.rejects(query({ HYPHY_STAGE_ENGINE_PORT: port }));
   assert.equal(reads, 2);
 });
+
+test('the Ideas setting forwards a boolean to the authenticated Engine and reads it back', async t => {
+  const requests = [];
+  const server = createServer(async (request, response) => {
+    if (request.url === '/api/config') {
+      response.end(JSON.stringify({ service: 'hyphy-engine-music', token: 'stage-fixture' }));
+      return;
+    }
+    if (request.url !== '/api/set-session' || request.method !== 'POST' ||
+        request.headers['x-dj-token'] !== 'stage-fixture') {
+      response.writeHead(403).end('{}');
+      return;
+    }
+    const body = [];
+    for await (const chunk of request) body.push(chunk);
+    const input = JSON.parse(Buffer.concat(body));
+    requests.push(input);
+    response.end(JSON.stringify({ virtualDJIdeasAvailable: true, useVirtualDJIdeas: input.enabled }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const modulePath = require.resolve('../hyphy-engine.cjs');
+  const env = { HYPHY_STAGE_ENGINE_PORT: String(server.address().port) };
+  const script = 'require(process.argv[1]).run({ action: "virtualdj-ideas", enabled: JSON.parse(process.argv[2]) })' +
+    '.then(state => console.log(JSON.stringify(state.virtualDJIdeas))).catch(() => process.exitCode = 1)';
+  assert.deepEqual(JSON.parse((await run(process.execPath, ['-e', script, modulePath, 'true'], { env })).stdout),
+    { enabled: true });
+  assert.deepEqual(JSON.parse((await run(process.execPath, ['-e', script, modulePath, 'false'], { env })).stdout),
+    { enabled: false });
+  await assert.rejects(run(process.execPath, ['-e', script, modulePath, '"true"'], { env }));
+  assert.deepEqual(requests, [{ action: 'virtualdj-ideas', enabled: true }, { action: 'virtualdj-ideas', enabled: false }]);
+});

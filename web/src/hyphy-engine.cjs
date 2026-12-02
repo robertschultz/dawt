@@ -138,6 +138,7 @@ function publicState(session){
   return {id:session.id,phase:session.phase,active:session.active,index:Number.isInteger(index)?index-offset:index,
     message:block?.detail??session.message,playbackBlock:block,queueTotal:session.order?.length??0,startedAt:session.startedAt,planId:session.executionPlan?.id||null,
     deckRotation:session.deckRotation,
+    virtualDJIdeas:session.virtualDJIdeasAvailable===true ? {enabled:session.useVirtualDJIdeas===true} : null,
     handoff:session.phase==='mixing'&&trackId(session.activeHandoff?.from)&&trackId(session.activeHandoff?.to)
       ? {from:session.activeHandoff.from,to:session.activeHandoff.to} : null,
     blendFrom:session.phase==='mixing' ? activityText(session.order?.[index]?.title,120) : '',
@@ -221,6 +222,10 @@ async function run(input) {
         return request(LIVE_SESSION);
       }
     };
+    if(input.action==='virtualdj-ideas'){
+      if(typeof input.enabled!=='boolean')throw Error('Choose whether to use VirtualDJ Ideas.');
+      return publicState(await post('/api/set-session',{action:input.action,enabled:input.enabled}));
+    }
     if(input.action==='search'){
       if(typeof input.query!=='string'||!input.query.trim()||input.query.length>120)throw Error('Enter a track, artist or crate search under 120 characters.');
       return publicState(await post('/api/library',{action:'search',query:input.query.trim(),bpmMin:40,bpmMax:300}));
