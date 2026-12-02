@@ -196,8 +196,8 @@
 #booth-cam-fader::after{content:"";position:absolute;left:var(--fader-travel,0%);top:50%;width:8px;height:12px;
   transform:translate(-50%,-50%);border-radius:2px;background:#ded9fc}
 @media(max-width:640px){
-  .sleeve-show{grid-template-columns:minmax(0,min(62vw,28dvh));justify-content:center;align-content:start;
-    padding:clamp(76px,10dvh,112px) 20px 0;
+  .sleeve-show{grid-template-columns:minmax(0,min(52vw,24dvh));justify-content:center;align-content:start;
+    padding:clamp(70px,9dvh,100px) 20px 0;
     background:linear-gradient(#0b0e189e,transparent 66%),radial-gradient(ellipse at 50% 26%,color-mix(in srgb,var(--sleeve-accent,#49485d) 30%,transparent),transparent 61%)}
   .sleeve-presentation{gap:10px}
   .sleeve-credit{text-align:center}
