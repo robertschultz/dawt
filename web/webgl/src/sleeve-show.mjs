@@ -144,8 +144,17 @@ export function createSleeveShow() {
       active = {
         key:JSON.stringify([session.id, session.startedAt, current.id, track.id]),
         run, track, from:current.id, incomingDeck:incoming.deck, outgoingDeck:outgoing.deck,
-        enteredAt:now, travel:0, blended:false, lastFrame:null,
+        enteredAt:now, travel:0, blended:false, lastFrame:null, queued, next,
       };
+    }
+
+    if (active.queued !== queued || active.next !== next) {
+      active.queued = queued;
+      active.next = next;
+      const track = recordArtwork(queued,next);
+      if (track && (track.artworkPath !== active.track.artworkPath || track.artworkUrl !== active.track.artworkUrl)) {
+        active.track = track;
+      }
     }
 
     const reveal = smooth((now - active.enteredAt) / REVEAL_MS);

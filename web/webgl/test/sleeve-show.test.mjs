@@ -144,6 +144,31 @@ test('artwork prefers the local proxy and discards delayed image loads', () => {
   assert.equal(art.update(null),null);
 });
 
+test('a replacement artwork path can recover the same cue after a failed cover load', () => {
+  const show = createSleeveShow();
+  const requests = [];
+  const art = createSleeveArtwork({createImage:() => {
+    const image = {};
+    requests.push(image);
+    return image;
+  },extractPalette:() => null});
+  const first = frame(100);
+  first.next = {...incoming,artworkPath:coverPath};
+  const initial = show.update(first);
+  assert.equal(art.update(initial),null);
+  requests[0].onerror();
+
+  const refreshed = frame(1000);
+  refreshed.next = {...incoming,artworkPath:'/api/track-artwork/' + 'b'.repeat(64)};
+  const held = show.update(refreshed);
+  assert.equal(held.key,initial.key);
+  assert.equal(held.phase,'holding');
+  assert.equal(art.update(held),null);
+  assert.equal(requests[1].src,refreshed.next.artworkPath);
+  requests[1].onload();
+  assert.equal(art.update(held).image,requests[1]);
+});
+
 test('cross-origin display fallback has no tint or WebGL and rejects arbitrary URLs', () => {
   const requests = [];
   const art = createSleeveArtwork({createImage:() => {
