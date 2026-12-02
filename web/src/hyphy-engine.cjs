@@ -129,6 +129,9 @@ function publicState(session){
     control?.mode==='leading'&&control.held!==true&&control.command?.status!=='pending'&&
     rolling?.status==='searching'&&rolling.reason==='curator-pending';
   const verifiedExit=!block&&session.phase==='takeover'&&rolling?.status==='held'&&rolling.reason==='verified-exit';
+  const holdEvent=verifiedExit&&(session.events||[]).findLast(event=>
+    event.kind==='queue'&&event.reason==='verified-exit'&&event.text===session.message);
+  const holdDetail=activityText(holdEvent?.text,320).trim();
   const index=session.index;
   const offset=session.active&&Number.isInteger(index) ? Math.max(0,index-2) : 0;
   const staged=session.queuedUpdate;
@@ -155,7 +158,8 @@ function publicState(session){
     events:(block?[]:(session.events||[]).slice(-14)).map(row=>({at:row.at,kind:activityText(row.kind,30),text:activityText(row.text)})),
     analysis:block?null:session.backgroundAnalysis&&{status:session.backgroundAnalysis.status,message:session.backgroundAnalysis.message},
     startup:session.startup&&{status:session.startup.status},
-    rolling:verifiedExit?{status:'held',reason:'verified-exit',currentId:session.order?.[index]?.id||null}:
+    rolling:verifiedExit?{status:'held',reason:'verified-exit',currentId:session.order?.[index]?.id||null,
+      ...(holdDetail?{detail:holdDetail}:{})}:
       session.active&&rolling&&{status:rolling.status,...(pendingCurator?{reason:'curator-pending'}:{})},
     stagedStatus:['needs-analysis','analyzing','ready','blocked'].includes(staged?.status)?staged.status:null,
     handoffHeld:session.copilot?.held===true||session.copilot?.mode==='off',

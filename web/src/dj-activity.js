@@ -49,8 +49,9 @@ export function resolveActivity({isNative,state,agent,nativeError,operation,fram
   if(isNative&&state){
     const rolling=state.rolling?.reason;
     if(rolling==='verified-exit')return item('Automatic mixing paused',
-      (frame.recordingPlaying??frame.playing)?'No verified transition was available. The current track is still playing.':
-        'No verified transition was available.');
+      (frame.recordingPlaying??frame.playing)
+        ?state.rolling.detail||'No verified transition was available. The current track is still playing.'
+        :'No verified transition was available.');
     const search=state.search;
     if(searching(search)){
       const record=[search.latest?.title,search.latest?.artist].filter(Boolean).join(' · ');

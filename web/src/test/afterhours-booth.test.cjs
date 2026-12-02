@@ -390,6 +390,13 @@ test('Activity follows a Curator lookup and explains an automatic mix hold', asy
     detail: 'No verified transition was available. The current track is still playing.', busy: false});
   assert.deepEqual(await activity(false), {title: 'Automatic mixing paused',
     detail: 'No verified transition was available.', busy: false});
+  const holdReason = 'Mixer checks missed the transition window. The current track keeps playing.';
+  session.events = [{kind: 'queue', reason: 'verified-exit', text: holdReason}];
+  assert.equal((await adapter.getState()).state.rolling.detail, undefined);
+  session.message = holdReason;
+  assert.deepEqual(await activity(false, true), {title: 'Automatic mixing paused', detail: holdReason, busy: false});
+  assert.deepEqual(await activity(false), {title: 'Automatic mixing paused',
+    detail: 'No verified transition was available.', busy: false});
   session.phase = 'stopped';
   assert.equal((await adapter.getState()).state.rolling, false);
   assert.deepEqual(requests(), []);
