@@ -6,6 +6,7 @@ import { createDanceClock } from './dance-clock.mjs';
 import { createChoreography, createDanceCast, DANCE_MOVES } from './choreography.mjs';
 import { createSleeveClearance } from './sleeve-clearance.mjs';
 import { createVenueRuntime } from './venue-runtime.mjs';
+import { createBoothFurniture } from './booth-furniture.mjs';
 const names = ['Dot'];
 const workPoses={dig:'checking the crates',prepare:'checking the next cue',mix:'lining up the handoff'};
 const feedbackMoves={spin:'turn',jump:'hop',glide:'two-step',nod:'bounce',roll:'dip'};
@@ -62,7 +63,7 @@ export function createWebGLStage(container,status) {
 
   const cast = object => object.traverse(item => { if(item.isMesh){item.castShadow=true;item.receiveShadow=true;} });
   let sleeve,sleeveBounds;
-  load('booth').then(model=>{booth.add(model);cast(model);}).catch(()=>{});
+  booth.add(createBoothFurniture(THREE));
   load('crates').then(model=>{crateRack.add(model);cast(model);}).catch(()=>{});
   load('sleeve').then(model=>{
     sleeve=model;sleeveBounds=new THREE.Box3().setFromObject(model);

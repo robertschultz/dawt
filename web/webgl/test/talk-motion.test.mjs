@@ -122,3 +122,34 @@ test('a set request shares silent progress and sends one final receipt', async t
     {type:'session.commentary.append',delegation_id:'set-request',content:finished.message}
   ]);
 });
+
+test('a blocked spoken request displays the same verified reason that Talk receives', async t => {
+  const ready = Promise.withResolvers();
+  const outcome = Promise.withResolvers();
+  const message = 'VirtualDJ is playing under manual control. Pause playback before starting a new set.';
+  t.mock.method(globalThis,'fetch',async (_,options)=>{
+    const {action}=JSON.parse(options.body);
+    if(action==='status')return Response.json({configured:true,model:'gpt-live-1.1'});
+    assert.equal(action,'delegate');
+    return Response.json({message,working:false,blocked:true});
+  });
+  t.mock.method(LiveVoiceClient.prototype,'start',async function(){
+    this.ready=true;
+    this.sessionId='test-voice';
+    this.state('listening','Microphone live');
+    ready.resolve(this);
+  });
+  t.mock.method(LiveVoiceClient.prototype,'send',event=>outcome.resolve(event));
+  globalThis.addEventListener=()=>{};
+  t.after(()=>{delete globalThis.addEventListener;});
+  const button = new EventTarget();
+  const notice={},label={};
+  button.setAttribute=()=>{};
+  bindDotVoice({button,mute:{addEventListener(){},setAttribute(){}},notice,label,hear:new EventTarget()});
+  button.dispatchEvent(new Event('click'));
+  const voice=await ready.promise;
+  voice.onDelegate({id:null,text:'play funky house',sessionId:'test-voice'});
+  assert.deepEqual(await outcome.promise,{type:'session.commentary.append',delegation_id:null,content:message});
+  assert.equal(notice.hidden,false);
+  assert.equal(label.textContent,message);
+});

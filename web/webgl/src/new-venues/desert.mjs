@@ -104,9 +104,9 @@ function sky(THREE, group, {upper, horizon, glow, sun, size = .009}) {
   group.add(backdrop);
 }
 
-function ground(THREE, group, color, grain) {
+function ground(THREE, group, color, grain, cracked = false) {
   const material = matte(THREE, color);
-  material.customProgramCacheKey = () => 'festival-ground';
+  material.customProgramCacheKey = () => cracked ? 'playa-ground' : 'festival-ground';
   material.onBeforeCompile = shader => {
     shader.uniforms.terrainGrain = {value: grain};
     shader.vertexShader = shader.vertexShader
@@ -128,7 +128,18 @@ function ground(THREE, group, color, grain) {
       .replace('#include <color_fragment>', `#include <color_fragment>
         float broad = desertGrain(terrain * .9);
         float fine = desertGrain(terrain * 18.0);
-        diffuseColor.rgb *= 1.0 + terrainGrain * (broad * .44 + fine * .17 - .30);`);
+        diffuseColor.rgb *= 1.0 + terrainGrain * (broad * .44 + fine * .17 - .30);` + (cracked ? `
+          vec2 tiles = terrain * 2.6;
+          float warp = desertGrain(tiles * .66) - .5;
+          tiles += vec2(warp * .75 + .28 * tiles.y, fine * .16);
+          tiles.x += step(.5, fract(tiles.y * .5)) * .5;
+          vec2 joint = abs(fract(tiles) - .5);
+          float edge = .5 - max(joint.x, joint.y);
+          float aa = max(fwidth(edge), .012);
+          float crack = (1.0 - smoothstep(.010, .010 + aa, edge)) * (.15 + .85 * broad);
+          float distanceFade = 1.0 - smoothstep(7.0, 25.0, length(terrain - vec2(0.0, 21.0)));
+          diffuseColor.rgb *= 1.0 - crack * distanceFade * .11;
+        ` : ''));
   };
   const plane = new THREE.Mesh(new THREE.PlaneGeometry(100, 97), material);
   plane.rotation.x = -Math.PI / 2;
@@ -186,81 +197,157 @@ function pavilion(THREE, kit, center, width, depth, height, frame, roof) {
   kit.group.add(new THREE.Mesh(geometry,roof));
 }
 
+function playaDust(THREE, group) {
+  const time = {value:0};
+  const material = new THREE.ShaderMaterial({
+    transparent:true, depthWrite:false,
+    uniforms:{time, dustColor:{value:new THREE.Color(0xe4b18d)}},
+    vertexShader:`
+      varying vec2 drift;
+      void main() {
+        drift = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader:`
+      uniform float time;
+      uniform vec3 dustColor;
+      varying vec2 drift;
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 91.7))) * 43758.5453);
+      }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i+vec2(1,0)), f.x),
+                   mix(hash(i+vec2(0,1)), hash(i+1.0), f.x), f.y);
+      }
+      void main() {
+        vec2 p = drift * vec2(14.0, 3.0) - vec2(time * .31, 0.0);
+        float wind = noise(p) * .68 + noise(p * 1.9 + 2.1) * .32;
+        float fade = smoothstep(0.0,.14,drift.x) * (1.0-smoothstep(.86,1.0,drift.x));
+        fade *= smoothstep(0.0,.10,drift.y) * (1.0-smoothstep(.32,.84,drift.y));
+        gl_FragColor = vec4(dustColor, smoothstep(.16,.86,wind) * fade * .30);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  for (const [x,y,z,width] of [[-11,1.0,-30,43],[13,.65,-20,32]]) {
+    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(width,2.4),material);
+    sheet.position.set(x,y,z);
+    group.add(sheet);
+  }
+  return seconds => { time.value = seconds; };
+}
+
+function timberEffigy(THREE, kit, [x,z], wood, braces, amber, jade) {
+  const point = (dx,y,dz=0) => [x+dx,y*.90,z+dz];
+  const beam = (a,b,r,material) => kit.rod(point(...a),point(...b),r,material);
+  const lattice = (a,b,width) => {
+    for (const side of [-1,1]) {
+      const start=[a[0]+side*width,a[1],a[2]];
+      const end=[b[0]+side*width,b[1],b[2]];
+      beam(start,end,.095,wood);
+      beam([start[0],start[1],start[2]-.48],[end[0],end[1],end[2]-.48],.076,wood);
+      beam(start,[end[0],end[1],end[2]-.48],.037,braces);
+      beam(start,[b[0]-side*width,b[1],b[2]],.052,braces);
+    }
+    beam([a[0],a[1],a[2]+.10],[b[0],b[1],b[2]+.10],.028,amber);
+  };
+  const plinth = matte(THREE,0x503b42);
+  kit.block(point(0,.19),[5.4,.38,3.05],plinth,.14);
+  kit.block(point(0,.46,-.10),[3.55,.24,2.05],wood,.14);
+  for (let step=0;step<4;step++) {
+    kit.block(point(0,.071+step*.071,1.76-step*.23),[2.30,.142+step*.142,.30],plinth);
+  }
+  for (const side of [-1,1]) {
+    const foot=[side*.86,.59,.05], knee=[side*.63,1.98,.14], hip=[side*.46,3.42,.04];
+    const shoulder=[side*.80,4.82,.04], elbow=[side*1.54,4.58,.16], wrist=[side*2.43,5.35,.08];
+    lattice(foot,knee,.19); lattice(knee,hip,.20);
+    lattice(shoulder,elbow,.154); lattice(elbow,wrist,.128);
+    beam(hip,shoulder,.11,wood);
+    beam(hip,[-side*.79,4.82,.03],.058,braces);
+    beam([side*.79,4.82,.16],[0,5.18,.18],.073,wood);
+    beam([side*1.66,.57,.71],[side*.45,3.42,-.43],.04,braces);
+    beam([side*.74,4.75,.14],[0,3.5,.18],.025,amber);
+  }
+  beam([-.52,3.42,.17],[.52,3.42,.17],.072,wood);
+  beam([-.8,4.82,.14],[.8,4.82,.14],.071,wood);
+  beam([0,3.62,.31],[0,5.28,.31],.037,jade);
+  const crown=Array.from({length:6},(_,i)=>{
+    const angle=Math.PI/2+i*TAU/6;
+    return [.56*Math.cos(angle),5.65+.64*Math.sin(angle),.21];
+  });
+  for (const [index,a] of crown.entries()) {
+    const b=crown[(index+1)%crown.length];
+    beam(a,b,.074,wood);
+    beam(a,[0,5.65,-.35],.043,braces);
+    beam([a[0],a[1],a[2]+.082],[b[0],b[1],b[2]+.082],.030,amber);
+  }
+  kit.orb(point(0,5.65,.16),[.22,.28,.26],jade);
+}
+
+function campDome(THREE, kit, [x,z], radius, frame, fabric, lamp) {
+  const shell = new THREE.SphereGeometry(radius,24,10,0,TAU,0,Math.PI*.5);
+  const cover = new THREE.Mesh(shell,fabric);
+  cover.position.set(x,.035,z);
+  kit.group.add(cover);
+  const point=(index,row) => {
+    const angle=(index+(row%2)*.5)*TAU/12;
+    const polar=(3-row)*Math.PI/6;
+    return [x+radius*Math.sin(polar)*Math.cos(angle),.043+radius*Math.cos(polar),
+      z+radius*Math.sin(polar)*Math.sin(angle)];
+  };
+  for (let row=0;row<3;row++) {
+    for (let index=0;index<12;index++) {
+      const base=point(index,row);
+      kit.rod(base,point(index+1,row),.025,frame);
+      kit.rod(base,point(index,row+1),.018,frame);
+      if (row===0&&index%2===0) kit.orb(base,[.069,.055,.069],lamp);
+    }
+  }
+}
+
 export function buildBurningMan(THREE) {
   const kit = environment(THREE, 'Black Rock City');
   const {group} = kit;
-  sky(THREE, group, {upper:0x191e3c,horizon:0x5d516b,glow:0xf29156,sun:[.36,.324],size:.005});
-  ground(THREE, group, 0x5f5a5e, .61);
-  ridge(THREE, group, {seed:24,z:-61,height:7.7,color:0x63566f,shade:0x6a6075});
-  ridge(THREE, group, {seed:19,z:-47,height:4.1,color:0x493d5b,shade:0x5b4f67});
+  sky(THREE, group, {upper:0x1e2446,horizon:0x856777,glow:0xff9f54,sun:[.37,.349],size:.008});
+  ground(THREE, group, 0x86716c, .58, true);
+  ridge(THREE, group, {seed:24,z:-66,height:7.5,color:0x8a6678,shade:0xa08087});
+  ridge(THREE, group, {seed:19,z:-49,height:4.1,color:0x604c6b,shade:0x876f83});
+  ridge(THREE, group, {seed:15,z:-36,height:1.45,color:0x635469,shade:0x7c6b77});
 
-  const steel=matte(THREE,0x2a2635,{metalness:.52,roughness:.55});
-  const canopy=matte(THREE,0x8a6859,{side:THREE.DoubleSide});
-  const neon=[lit(THREE,0xffa963,1.9), lit(THREE,0xff7252,1.3),lit(THREE,0x66d5c8,1.05)];
-  const filament=lit(THREE,0xd8a985,.36);
+  const steel=matte(THREE,0x302f39,{metalness:.42,roughness:.6});
+  const cedar=matte(THREE,0x91614f);
+  const brace=matte(THREE,0x5e4646);
+  const canopies=[0xa97c64,0x6e5d74,0x796b61].map(color=>matte(THREE,color,{side:THREE.DoubleSide}));
+  const neon=[lit(THREE,0xffad64,2.2),lit(THREE,0xfe764c,1.7),lit(THREE,0x63c3c6,1.45)];
   const rnd=random(13817);
-  // Concentric bands leave the central access path empty, like the open playa.
-  for (const [lane,radius] of [12.1,17.2,23.5,28.6].entries()) {
-    for (let i=-12;i<=12;i++) {
-      const angle=(i+((lane%2)*.42))*.085;
-      const x=radius*Math.sin(angle)*1.47;
-      const z=-radius*Math.cos(angle)-4.8;
-      const y=.13+rnd()*.28;
-      kit.rod([x,.01,z],[x,y,z],.023,steel);
-      kit.orb([x,y+.04,z],[.052,.047,.052],neon[(i+12+lane)%3]);
+  for (const [lane,radius] of [15.5,20.1,26.6,32.5].entries()) {
+    for (let i=-14;i<=14;i++) {
+      const angle=(i+(lane%2)*.32)*.083;
+      const x=radius*Math.sin(angle)*1.42+(rnd()-.5)*.42;
+      const z=-radius*Math.cos(angle)-4.8+(rnd()-.5)*.65;
+      if (z>-26&&Math.abs(x)<3.8) continue;
+      const y=.19+rnd()*.35;
+      kit.rod([x,.01,z],[x,y,z],.019,steel);
+      kit.orb([x,y+.04,z],[.047,.052,.047],neon[(i+14+lane)%3]);
     }
   }
-  for (const [x,z,w] of [[-10.2,-16.6,2.8],[-7.1,-20,2.4],[-15.5,-21,3.1],[11.6,-22.8,2.7],[17.3,-26,3.1]]) {
-    pavilion(THREE,kit,[x,0,z],w,w*.74,1.15,steel,canopy);
-    kit.block([x,.24,z],[w*.76,.48,w*.52],steel);
-    for(let i=0;i<8;i++){
-      const top=[x-w/2+i*w/7,1.13,z+w*.37];
-      kit.orb(top,[.036,.052,.036],neon[i%3]);
+  const camps=[[-8.65,-22,2.7],[-13.25,-24,3.2],[-18,-31,2.9],[8.35,-27.4,2.6],[12,-29,2.3],[18,-33,3.1]];
+  for (const [index,[x,z,w]] of camps.entries()) {
+    const height=1.04+index%3*.16;
+    pavilion(THREE,kit,[x,0,z],w,w*.83,height,steel,canopies[index%3]);
+    kit.block([x+.35,.14,z],[w*.68,.28,w*.61],steel,index%2*.09);
+    for (let i=0;i<7;i++){
+      const y=height-.11-Math.sin(i*Math.PI/6)*.14;
+      kit.orb([x-w/2+w*i/6,y,z+w*.42],[.038,.047,.038],neon[(i+index)%3]);
     }
   }
-
-  // The installation is a trio of offset glowing wings, built with visible structural ties.
-  const anchor=[3.80,3.05,-15.45];
-  const [artX,artY,artZ]=anchor;
-  const frames=[];
-  for (const [layer,radius,width] of [[0,2.73,2.33],[1,2.30,1.84],[2,1.91,1.37]]) {
-    const slope=.34-layer*.19;
-    const frame=[];
-    for (let i=0;i<40;i++) {
-      const a=i*TAU/40;
-      frame.push([artX+Math.cos(a)*width+Math.sin(a)*slope,
-        artY+Math.sin(a)*radius, artZ+layer*.60+Math.cos(a)*(.72-layer*.14)]);
-    }
-    for (let i=0;i<40;i++) {
-      const j=(i+1)%40;
-      kit.rod(frame[i],frame[j],.052,steel);
-      const light=[frame[i][0],frame[i][1],frame[i][2]+.062];
-      const inner=light.map((value,axis)=>lerp(value,frame[j][axis]+(axis===2?.062:0),.90));
-      kit.rod(light,inner,.024,neon[layer]);
-      if(layer&&i%3===0)kit.rod(frame[i],frames[layer-1][j],.023,filament);
-    }
-    frames.push(frame);
-  }
-  const stand=matte(THREE,0x50403b);
-  for (const direction of [-1,1]) {
-    const x=artX+direction*.82;
-    kit.rod([x+direction*.85,.13,artZ+1.25],[x,artY-.13,artZ],.10,stand);
-    kit.rod([x+direction*1.52,.13,artZ-1.32],[x,artY-.13,artZ],.087,stand);
-  }
-  kit.block([artX,.10,artZ],[4.4,.21,3.1],stand);
-  for(let i=0;i<38;i++){
-    const a=i*TAU/38;
-    kit.orb([artX+2.5*Math.cos(a),.04,artZ+1.87*Math.sin(a)],[.058,.023,.050],neon[i%3]);
-  }
-  const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(.82,0),
-    new THREE.MeshBasicMaterial({color:0xffb570,wireframe:true}));
-  orb.position.set(...anchor);
-  group.add(orb);
+  campDome(THREE,kit,[-6.35,-16.25],1.38,cedar,matte(THREE,0x6b5870),neon[2]);
+  timberEffigy(THREE,kit,[5.48,-19.7],cedar,brace,neon[0],neon[2]);
+  const drift = playaDust(THREE,group);
   kit.finish();
-  return {group, update(seconds) {
-    orb.rotation.set(.34,seconds*.17,.28);
-    orb.position.y=anchor[1]+Math.sin(seconds*.56)*.12;
-  }};
+  return {group, update:drift};
 }
 
 function sandstone(THREE, group, {seed,x,z,width,depth,height,lean,hue}) {

@@ -32,6 +32,7 @@ async function rendererFrames(renderer, updates) {
     liveBusy:false,busy:false,mutationRevision:0,nativeState:{phase:'playing'},followKey:track.id,
     follow:{program:{playing:true,current:track.id},receivedAt:3900},nativeError:'',nativeKey:'',liveLibrary:[track],
     renderLibrary:()=>{},notice:()=>{},updateButtons:()=>{},mark:event=>gestures.push(event),
+    activityHistory:{native:()=>{}},renderActivityHistory:()=>{},
     clamp:(value,lo,hi)=>Math.max(lo,Math.min(value,hi)),
     updateCount:updates.length, gestures,
     fetch:async()=>{

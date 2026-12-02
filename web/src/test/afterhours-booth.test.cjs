@@ -197,17 +197,20 @@ test('a settled Talk receipt outranks unrelated preparation on its own request',
   agent = { status: 'held', evaluating: true, preparation: { id: 'another-operation' },
     playbackRequest: { id: messageId, status: 'failed', message } };
   const expected = { message, working: false, phase: 'held', freshStart: false };
-  assert.deepEqual(await adapter.voice(delegate), expected);
+  const blocked = ['failed', 'blocked', 'cancelled', 'expired', 'manual'];
+  assert.deepEqual(await adapter.voice(delegate), { ...expected, blocked: true });
   for (const status of ['failed', 'blocked', 'cancelled', 'expired', 'ended', 'playing', 'stopped',
                         'completed', 'manual', 'clarifying']) {
     agent.playbackRequest.status = status;
-    assert.deepEqual(await adapter.voice(progress), expected, status);
+    assert.deepEqual(await adapter.voice(progress), blocked.includes(status) ? { ...expected, blocked: true } : expected, status);
   }
   agent.playbackRequest.status = 'starting';
   assert.equal((await adapter.voice(progress)).working, true);
   agent.playbackRequest.status = 'failed';
   agent.playbackRequest.id = 'another-request';
   assert.equal((await adapter.voice(progress)).working, true);
+  agent.messages = [{ id: messageId + '-reply', source: 'engine', playbackStatus: 'blocked', text: message }];
+  assert.deepEqual(await adapter.voice(progress), { ...expected, blocked: true });
 });
 
 test('Talk delegates a fresh play request and immediate stop to Hyphy Engine, then releases the peer', async () => {

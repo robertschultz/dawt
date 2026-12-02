@@ -160,7 +160,7 @@ function getActivity(){
       evaluating:agent.evaluating===true,voiceStop:stopActivity(agent.voiceStopRequest),
       rounds:(agent.reasoning?.rounds||[]).slice(-4).map(round=>{
         const changed=round.selectedIds?.find((id,index)=>round.before?.orderIds?.[index]!==id);
-        return {status:activityText(round.status,30),at:round.updatedAt,reason:activityText(round.reason),
+        return {id:activityText(round.id,80),status:activityText(round.status,30),at:round.updatedAt,reason:activityText(round.reason),
           winner:activityText(round.titles?.[round.comparison?.winnerId||changed],120),
           steps:(round.steps||[]).slice(-10).map(step=>({at:step.at,text:activityText(step.text,180),result:activityText(step.result)}))};
       })};
@@ -305,13 +305,14 @@ async function voice(input) {
     const reply=state.messages?.find(m=>m.id===input.messageId+'-reply');
     const playback=state.playbackRequest?.id===input.messageId?state.playbackRequest:null;
     const control=state.copilotControl?.id===input.messageId?state.copilotControl:null;
+    const blocked=reply?.playbackStatus==='blocked'||['failed','blocked','cancelled','expired','manual'].includes(playback?.status);
     const settled=['failed','blocked','cancelled','expired','ended','playing','stopped','completed','manual',
       'clarifying'].includes(playback?.status);
-    const working=control?control.status==='pending':!settled&&Boolean(state.evaluating||state.preparation||
+    const working=control?control.status==='pending':!settled&&!blocked&&Boolean(state.evaluating||state.preparation||
       ['choosing','preparing','starting'].includes(playback?.status)||
       ['pending','evaluating','searching','preparing','starting'].includes(state.status));
     return {message:String(control?.message||playback?.message||(!working&&reply?.text)||state.message||'').slice(0,400),
-      working,phase:state.status,freshStart:playback?.freshQueue===true};
+      working,phase:state.status,freshStart:playback?.freshQueue===true,...(blocked?{blocked:true}:{})};
   }
   throw Error('Unknown Talk action.');
 }

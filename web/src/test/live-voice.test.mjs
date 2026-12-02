@@ -116,6 +116,45 @@ test('captured GPT-Live frames dispatch one explicit play request even if delega
   assert.equal(requests.length, 1);
 });
 
+test('a spoken genre or set reaches Engine without waiting for a model delegation', t => {
+  let speaking = true;
+  const { client, requests, fragment, delegate, wait } = talk(t, () => speaking);
+  client.musicStyles = new Set(['funky house', 'drum and bass']);
+  fragment(' Play', 200, 400);
+  fragment(' funky', 400, 600);
+  fragment(' house.', 800, 1000);
+  wait(950);
+  assert.deepEqual(requests, []);
+  speaking = false;
+  wait(950);
+  delegate('late-model-genre', 1150);
+  wait(1050);
+  fragment('put on drum and bass', 2500, 3400);
+  wait(950);
+  fragment('play 90s dance music', 4300, 5150);
+  wait(950);
+  fragment('play a late-night funky house set', 6200, 7300);
+  wait(950);
+  assert.deepEqual(requests.map(({ id, text }) => [id, text]), [
+    [null, 'Play funky house.'], [null, 'put on drum and bass'],
+    [null, 'play 90s dance music'], [null, 'play a late-night funky house set'],
+  ]);
+});
+
+test('the music fallback leaves questions, alternatives, time limits and ordinary audio to GPT-Live', t => {
+  const { client, requests, fragment, wait } = talk(t);
+  client.musicStyles = new Set(['funky house']);
+  for (const [i, text] of [
+    'Would you play funky house?', 'Play funky house or wait', 'play funky house after this track',
+    'play funky house for five minutes', 'play a half-hour mix', 'play two tracks',
+    'play the voice memo', 'play mini golf', 'don’t play funky house',
+  ].entries()) {
+    fragment(text, i * 2400, i * 2400 + 1000);
+    wait(1500);
+  }
+  assert.deepEqual(requests, []);
+});
+
 test('the frame allowance does not join distant, overlapping or conditional speech', t => {
   const { requests, fragment, wait } = talk(t);
   fragment('Play', 1000, 1200);
@@ -431,7 +470,7 @@ for (const [renderer,entry] of [['Unreal','../dj-voice.js'],['WebGL','../../webg
       const requests=new Set(), calls=[], updates=[], finals=[];
       const session={sessionId:'voice-fixture',ready:true,audio:null,context:message=>updates.push(message),
         result:(text,id)=>finals.push({text,id})};
-      const context={requests,session,delegatedProgress,finalDelegatedMessage,workPhase:'',status:'listening',
+      const context={requests,session,delegatedProgress,finalDelegatedMessage,workPhase:'',status:'listening',latestRequest:null,showRequestDetail() {},
         crypto:{randomUUID:()=> 'fixture-stop'},performance:{now:()=>1},setTimeout:fn=>fn(),
         action:async request=>{calls.push(request);return calls.length===1?pending:settled;}};
       await runInNewContext(`(async()=>{${delegate};await delegate({id:'delegation',text:'Stop the music',sessionId:'voice-fixture'});})()`,context);
@@ -453,7 +492,7 @@ for (const [renderer,entry] of [['Unreal','../dj-voice.js'],['WebGL','../../webg
       const requests=new Set(), calls=[], updates=[], finals=[];
       const session={sessionId:'voice-fixture',ready:true,audio:null,context:message=>updates.push(message),
         result:(text,id)=>finals.push({text,id})};
-      const context={requests,session,delegatedProgress,finalDelegatedMessage,workPhase:'',status:'listening',
+      const context={requests,session,delegatedProgress,finalDelegatedMessage,workPhase:'',status:'listening',latestRequest:null,showRequestDetail() {},
         crypto:{randomUUID:()=> 'fixture-stop'},performance:{now:()=>now},
         setTimeout:(callback,delay)=>{now+=delay;callback();},action:async(request,signal)=>{
           calls.push(request);

@@ -106,6 +106,8 @@ export function bindDotVoice({button,mute,notice,label,hear,onReady=()=>{},onEng
   let pageGeneration=0;
   let noticeTimer;
   let status='idle';
+  let connectionDetail='';
+  let latestRequest=null;
   let context;
   let lastUser=-Infinity;
   let lastMic=-Infinity;
@@ -155,6 +157,7 @@ export function bindDotVoice({button,mute,notice,label,hear,onReady=()=>{},onEng
   function update(phase,detail,state={}) {
     const wasReady=['listening','muted','audio-blocked'].includes(status);
     status=phase;
+    connectionDetail=detail;
     const activated=['connecting','listening','muted','audio-blocked','closing'].includes(phase);
     button.setAttribute('aria-pressed',String(activated));
     button.title=activated?'End Talk with Dot':'Talk to Dot';
@@ -165,6 +168,7 @@ export function bindDotVoice({button,mute,notice,label,hear,onReady=()=>{},onEng
     if(state.ready&&!wasReady&&phase!=='closing')onReady();
     if(!activated){
       requests.clear();
+      latestRequest=null;
       workPhase='';
       observedBooth=null;
       replyWords='';
@@ -185,9 +189,17 @@ export function bindDotVoice({button,mute,notice,label,hear,onReady=()=>{},onEng
     if(!activated&&detail)noticeTimer=setTimeout(()=>{notice.hidden=true;},9000);
   }
 
+  function showRequestDetail(detail='') {
+    const message=detail||connectionDetail;
+    label.textContent=message;
+    notice.hidden=!message;
+  }
+
   async function delegate({id,text,sessionId}) {
     const messageId=crypto.randomUUID();
+    latestRequest=messageId;
     requests.add(messageId);
+    showRequestDetail();
     let previous='';
     try{
       let result=await action({action:'delegate',text,messageId,sessionId});
@@ -208,10 +220,16 @@ export function bindDotVoice({button,mute,notice,label,hear,onReady=()=>{},onEng
         const progress=await delegatedProgress(action,{action:'progress',messageId,sessionId},remaining,awaitingStop);
         if(progress&&(!awaitingStop||performance.now()<deadline))result=progress;
       }
-      if(session.sessionId===sessionId&&session.ready)
-        session.result(finalDelegatedMessage(result,awaitingStop),id);
+      if(session.sessionId===sessionId&&session.ready){
+        const message=finalDelegatedMessage(result,awaitingStop);
+        if(result.blocked&&latestRequest===messageId)showRequestDetail(message);
+        session.result(message,id);
+      }
     }catch(error){
-      if(session.sessionId===sessionId&&session.ready)session.result(error.message,id);
+      if(session.sessionId===sessionId&&session.ready){
+        if(latestRequest===messageId)showRequestDetail(error.message);
+        session.result(error.message,id);
+      }
     }finally{
       requests.delete(messageId);
       if(!requests.size)workPhase='';
