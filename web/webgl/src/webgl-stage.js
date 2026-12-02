@@ -8,6 +8,7 @@ import { createSleeveClearance } from './sleeve-clearance.mjs';
 import { createVenueRuntime } from './venue-runtime.mjs';
 import { createBoothFurniture } from './booth-furniture.mjs';
 import { createStageViews } from './stage-views.mjs';
+import { renderPixelRatio } from './render-scale.mjs';
 const names = ['Dot'];
 const workPoses={dig:'checking the crates',prepare:'checking the next cue',mix:'lining up the handoff'};
 const feedbackMoves={spin:'turn',jump:'hop',glide:'two-step',nod:'bounce',roll:'dip'};
@@ -30,7 +31,6 @@ export function createWebGLStage(container,status) {
     status.textContent='WebGL 2 is unavailable in this browser';
     return {update(){},stageState(){return null;}};
   }
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1,1.8));
   renderer.toneMapping=THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure=1.12;
   renderer.shadowMap.enabled=true;
@@ -132,14 +132,19 @@ export function createWebGLStage(container,status) {
     for(const move of DANCE_MOVES)if(Number.isFinite(saved[move]))preferences.set(move,edge(saved[move],-1.5,1.5));
   } catch {}
 
+  let renderWidth=0, renderHeight=0, renderScale=0;
   const resize=()=> {
     const width=Math.max(1,container.clientWidth);
     const height=Math.max(1,container.clientHeight);
+    const scale=renderPixelRatio(width,height,devicePixelRatio);
+    if(width===renderWidth&&height===renderHeight&&scale===renderScale)return;
+    renderWidth=width;renderHeight=height;renderScale=scale;
     camera.aspect=width/height;
     camera.updateProjectionMatrix();
-    renderer.setSize(width,height,false);
+    renderer.setDrawingBufferSize(width,height,scale);
   };
   new ResizeObserver(resize).observe(container);
+  window.addEventListener('resize',resize);
   resize();
   function resetFrameSample(){
     sampleAt=null;
@@ -306,7 +311,8 @@ export function createWebGLStage(container,status) {
     }
     if(now-sampleAt>=2000){
       container.dataset.frameSample=JSON.stringify({sampledAt:now,fps:collected*1000/(now-sampleAt),
-        longestFrameMs,longFrames,width:renderer.domElement.width,height:renderer.domElement.height});
+        longestFrameMs,longFrames,width:renderer.domElement.width,height:renderer.domElement.height,
+        pixelRatio:renderScale,drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles});
       sampleAt=now;collected=0;longestFrameMs=0;longFrames=0;
     }
     if(now-lastScan>1500){

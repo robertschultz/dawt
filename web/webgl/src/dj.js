@@ -21,6 +21,9 @@ function clockText(seconds) {
 function setText(element,text) {
   if(element.textContent!==text)element.textContent=text;
 }
+function setHidden(element,hidden) {
+  if(element.hidden!==hidden)element.hidden=hidden;
+}
 
 const by = id => document.getElementById(id);
 const talkVoice=bindDotVoice({
@@ -36,9 +39,18 @@ bindDawtChat({
 });
 const recordStage=by('record-stage');
 const recordDisplay=createNowRecord(recordStage);
+const nowTitle=by('now-title');
+function fitNowTitle() {
+  if(!nowTitle.clientWidth)return;
+  nowTitle.removeAttribute('data-wrap');
+  if(nowTitle.scrollWidth>nowTitle.clientWidth)nowTitle.setAttribute('data-wrap','');
+}
+let nowCopyWidth;
 new ResizeObserver(([entry])=>{
-  if(entry.contentRect.height>0)
-    recordStage.style.setProperty('--record-size',`${entry.contentRect.height}px`);
+  const width=entry.contentRect.width;
+  if(width===nowCopyWidth)return;
+  nowCopyWidth=width;
+  fitNowTitle();
 }).observe(by('now-copy'));
 const nativeOutput=createVirtualDJOutput();
 let usingNativeOutput=false;
@@ -486,27 +498,35 @@ function tick() {
   const recordKey=frame.recordFinished?'':frame.currentRecord;
   recordDisplay.warm(next?.artworkPath||next?.artworkUrl);
   recordDisplay.present(recordKey,recordKey?frame.artworkUrl:'',frame.recordingPlaying,frame.artworkFallback);
-  by('now-playing').hidden=camera.boothCam||!frame.trackTitle||!(camera.cinematic||by('native-hud').checked)||frame.recordFinished;
+  setHidden(by('now-playing'),camera.boothCam||!frame.trackTitle||
+    !(camera.cinematic||by('native-hud').checked)||frame.recordFinished);
   const trackDisplay=[frame.trackTitle,frame.trackArtist,frame.trackPaused].join('\u001f');
   if(trackDisplay!==trackKey){
     trackKey=trackDisplay;
-    by('now-title').textContent=displayTrackTitle(frame.trackTitle);
-    by('now-artist').textContent=[frame.trackArtist,frame.trackPaused?'Paused':''].filter(Boolean).join(' · ');
+    const title=displayTrackTitle(frame.trackTitle);
+    if(nowTitle.textContent!==title){
+      nowTitle.textContent=title;
+      nowTitle.title=title;
+      fitNowTitle();
+    }
+    setText(by('now-artist'),[frame.trackArtist,frame.trackPaused?'Paused':''].filter(Boolean).join(' · '));
   }
-  by('now-timing').hidden=frame.trackElapsed===null&&frame.trackDuration===null;
-  by('now-progress').hidden=frame.trackProgress<0;
-  by('now-progress').value=Math.max(0,frame.trackProgress);
+  setHidden(by('now-timing'),frame.trackElapsed===null&&frame.trackDuration===null);
+  const progress=by('now-progress');
+  setHidden(progress,frame.trackProgress<0);
+  const progressValue=Math.max(0,frame.trackProgress);
+  if(progress.value!==progressValue)progress.value=progressValue;
   setText(by('now-time'),[frame.trackElapsed,frame.trackDuration].map(value=>value===null?'—':clockText(value)).join(' / '));
   const nextLine=by('now-next');
-  nextLine.hidden=!nextDisplay.visible;
+  setHidden(nextLine,!nextDisplay.visible);
   if(nextLine.dataset.state!==nextDisplay.state)nextLine.dataset.state=nextDisplay.state;
   if(nextLine.dataset.recordingId!==nextDisplay.recordingId)nextLine.dataset.recordingId=nextDisplay.recordingId;
   setText(by('now-next-track'),nextDisplay.label);
   const transition=!nextDisplay.timingMatches||frame.transitionIn===null?'':frame.mixing?'Mixing now':
     frame.transitionIn>0?`Mix in ${clockText(Math.ceil(frame.transitionIn))}`:'Mix due';
-  by('now-transition').hidden=!transition;
+  setHidden(by('now-transition'),!transition);
   setText(by('now-transition'),transition);
-  by('bpm').textContent=Number.isFinite(follow?.program?.clock?.bpm)?`${frame.bpm.toFixed(1)} BPM`:'—';
+  setText(by('bpm'),Number.isFinite(follow?.program?.clock?.bpm)?`${frame.bpm.toFixed(1)} BPM`:'—');
   if(activityPanel.matches(':popover-open')){
     const agent=clock-agentActivityAt<5000?agentActivity:null;
     const activity=resolveActivity({isNative:true,state:nativeState,agent,operation,frame,next,
