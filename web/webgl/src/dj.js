@@ -9,6 +9,7 @@ import { createTalkMix } from '../../src/talk-mix.js';
 import { displayTrackTitle } from './display-track-title.mjs';
 import { upNext } from './up-next.mjs';
 import { PROGRAM_MAX_AGE_MS, programSample, programTransport } from '../../src/program-clock.mjs';
+import { installVenueOptions } from './venue-catalog.mjs';
 const clamp = (value,min,max) => Math.max(min,Math.min(value,max));
 function clockText(seconds) {
   const whole=Math.floor(seconds);
@@ -74,6 +75,7 @@ let trackKey = '';
 const crateVisibility = by('show-crates');
 const tableVisibility = by('show-table');
 const venue = by('venue');
+installVenueOptions(venue);
 const venueNames = new Map(Array.from(venue.options,option=>[Number(option.value),option.textContent]));
 const headphones = by('headphones');
 const lineup = ['lineup-dot'].map(by);

@@ -12,6 +12,14 @@ npm --prefix web/webgl run build
 
 Run `python3 scripts/launch.py` and open [Hyphy Stage](http://127.0.0.1:8181/dj). Press Ctrl+C in the terminal to stop the booth. **Booth controls** has the scene, table, crate, and headphone options. Scenes and the cinematic camera work with the Engine disconnected.
 
+## Venues
+
+Choose a venue under **Booth controls → Scene**. If your saved venue was retired, Stage opens Warehouse. Each new venue is drawn from original geometry and materials in the browser.
+
+- **Burning Man, Red Rocks, and Coachella** use the Black Rock playa, slanted sandstone and amphitheatre seating, and Indio’s palms and Ferris wheel. [Black Rock City](https://burningman.org/black-rock-city/) · [Red Rocks architecture](https://www.redrocksonline.com/our-story/architecture/) · [Coachella gallery](https://coachella.com/photo-gallery)
+- **Outside Lands, Palace of Fine Arts, and Painted Ladies** draw on Golden Gate Park’s festival grounds, the lagoon rotunda and colonnades, and the Victorian row above Alamo Square. [Outside Lands](https://sfoutsidelands.com/faq-app/) · [Palace of Fine Arts](https://sfrecpark.org/Facilities/Facility/Details/Palace-of-Fine-Arts-423) · [Painted Ladies](https://www.sftravel.com/things-to-do/attractions/iconic-sf/painted-ladies)
+- **Tomorrowland Mainstage and Sphere** take their cues from Tomorrowland’s 2024 LIFE stage and Sphere’s LED exterior. [Tomorrowland LIFE](https://www.tomorrowland.com/article/tomorrowland-belgium-2024-mainstage-reveal/) · [Sphere Exosphere](https://www.thesphere.com/studios-proxy/spherestudios/canvases)
+
 ## Connect music and Talk
 
 Run [Hyphy Engine](https://github.com/robertschultz/hyphy-engine) separately with your local music setup. Hyphy Stage connects to it on port 8765. Set `HYPHY_STAGE_ENGINE_PORT` before starting the booth if your Engine uses another port.
