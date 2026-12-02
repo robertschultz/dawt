@@ -315,4 +315,45 @@ async function voice(input) {
   }
   throw Error('Unknown Talk action.');
 }
-module.exports={artwork,getState,getActivity,run,voice};
+function chatReceipt(state,messageId) {
+  const messages=Array.isArray(state.messages)?state.messages:[];
+  const turn=messages.find(row=>row.id===messageId&&row.role==='user'&&row.source==='typed');
+  if(!turn)throw Object.assign(Error('DAWT has not received this message yet.'),{status:404});
+  const turns=state.conversation?.turns;
+  const planner=Array.isArray(turns)?turns.findLast(row=>row.requestId===messageId&&row.messageId):null;
+  const reply=messages.findLast(row=>row.role==='assistant'&&
+    (row.id===messageId+'-reply'||row.id===planner?.messageId));
+  const playback=state.playbackRequest?.id===messageId?state.playbackRequest:null;
+  const control=state.copilotControl?.id===messageId?state.copilotControl:null;
+  const latest=messages.findLast(row=>row.role==='user')===turn;
+  const progress=Boolean(latest&&['pending','evaluating','searching','preparing','starting'].includes(state.status));
+  const working=control?control.status==='pending':playback
+    ?['choosing','preparing','starting'].includes(playback.status):!reply&&progress;
+  const replyText=reply?.text||planner?.text;
+  const stopPending=reply?.id===messageId+'-reply'&&reply.source==='engine'&&
+    replyText==='Stopping the music. Waiting for deck confirmation.';
+  const message=control?.message||playback?.message||(working?state.message:
+    stopPending?'Stop request sent. Check Playback in Booth controls for the deck status.':replyText);
+  return {
+    working,
+    message:activityText(message,1600)||
+      (working?'Working on your request…':latest?'DAWT received your message.':'A newer message replaced this request.'),
+    playbackStarted:latest&&playback?.status==='playing',
+  };
+}
+
+async function chat(input) {
+  const {action,messageId}=input;
+  if(typeof messageId!=='string'||!(/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i).test(messageId))
+    throw Error('Invalid DAWT message ID.');
+  if(action!=='send'&&action!=='progress')throw Error('Unknown DAWT chat action.');
+  const message=action==='send'&&typeof input.text==='string'?input.text.trim():'';
+  if(action==='send'&&(!message||message.length>1600))throw Error('Enter 1–1600 characters.');
+  const config=await request('/api/config');
+  if(!['hyphy-engine-music','afterhours-music'].includes(config.service)||typeof config.token!=='string')
+    throw Object.assign(Error('The local Hyphy Engine is unavailable.'),{status:503});
+  const payload=action==='send'?{action:'message',source:'typed',text:message,messageId,queueMode:'steer',
+    approveRequest:true,approvePreparation:true}:undefined;
+  return chatReceipt(await request('/api/dj-agent',payload,config.token,action==='send'?15000:1800),messageId);
+}
+module.exports={artwork,getState,getActivity,run,voice,chat};

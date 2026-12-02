@@ -89,11 +89,12 @@ async function command(request,response,path,engine) {
   if(request.headers.origin!==`http://${request.headers.host}`||request.headers['x-dot-afterhours']!=='1')
     return response.writeHead(403,headers).end();
   const chunks=[];
+  const maxBytes=path==='/dj-voice'?65536:path==='/dj-chat'?12288:4096;
   let size=0;
   try {
     for await(const chunk of request.iterator({destroyOnReturn:false})){
       size+=chunk.length;
-      if(size>(path==='/dj-voice'?65536:4096)){
+      if(size>maxBytes){
         request.resume();
         return json(response,413,{error:'Request is too large.'});
       }
@@ -101,7 +102,7 @@ async function command(request,response,path,engine) {
     }
     const body=JSON.parse(Buffer.concat(chunks).toString());
     if(!body||typeof body!=='object'||Array.isArray(body))return json(response,400,{error:'Invalid action.'});
-    const operation=path==='/dj-voice'?engine.voice:engine.run;
+    const operation=path==='/dj-voice'?engine.voice:path==='/dj-chat'?engine.chat:engine.run;
     return json(response,200,await operation(body));
   }catch(error){return json(response,error.status||400,{error:error.message});}
 }
@@ -113,7 +114,7 @@ function createWebGLServer({engine=require('../src/hyphy-engine.cjs'),audio=null
     if(!address||!['127.0.0.1','localhost'].some(name=>host===`${name}:${address.port}`)
         ||request.headers['sec-fetch-site']==='cross-site')return response.writeHead(403,headers).end();
     const [path,rawQuery]=request.url.split('?',2);
-    if(request.method==='POST'&&(path==='/dj-native'||path==='/dj-voice'))
+    if(request.method==='POST'&&['/dj-native','/dj-voice','/dj-chat'].includes(path))
       return command(request,response,path,engine);
     if(request.method==='HEAD'&&files.has(path))return serve(response,files.get(path),true);
     if(request.method!=='GET')return response.writeHead(405,headers).end();
