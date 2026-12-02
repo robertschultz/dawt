@@ -102,12 +102,19 @@ test('local renderer serves files and reports disconnected Engine and audio',asy
 test('canonical Engine adapter serves compact queue, Talk and artwork through WebGL',async t=>{
   const selected='virtualdj:'+'a'.repeat(64);
   const added='virtualdj:'+'b'.repeat(64);
+  const next='virtualdj:'+String(1).padStart(64,'0');
   const coverPath='/api/track-artwork/'+'a'.repeat(64);
   const session={
     id:'fixture-set',index:0,active:true,phase:'playing',startedAt:123,
     order:[{id:selected,title:'Fixture track',artworkPath:coverPath},...
       Array.from({length:20},(_,i)=>({id:'virtualdj:'+String(i+1).padStart(64,'0'),title:'Future '+i}))],
-    telemetry:{sampledAt:Date.now()/1000},
+    deckRotation:[1,2,3,4],
+    telemetry:{sampledAt:Date.now()/1000,crossfader:.35,decks:[
+      {deck:1,loaded:false,playing:false},
+      {deck:2,loaded:false,playing:false},
+      {deck:3,id:selected,title:'Fixture track',loaded:true,playing:true,level:.7,controls:{volume:1}},
+      {deck:4,id:next,title:'Future 0',loaded:true,playing:true,level:.2},
+    ]},
   };
   const calls=[];
   const engine=createServer(async(request,response)=>{
@@ -136,6 +143,17 @@ test('canonical Engine adapter serves compact queue, Talk and artwork through We
   assert.equal(snapshot.state.queueTotal,21);
   assert.equal(snapshot.state.order.length,12);
   assert.equal(snapshot.state.order[0].artworkPath,coverPath);
+  assert.deepEqual(snapshot.state.deckRotation,[1,2,3,4]);
+  assert.deepEqual(snapshot.booth.boothDecks[2],{deck:3,id:selected,title:'Fixture track',loaded:true,playing:true,
+    unavailable:false,standby:false,level:.7});
+  assert.equal(snapshot.booth.crossfader,.35);
+  assert.equal(snapshot.booth.sessionId,session.id);
+  assert.equal(snapshot.state.handoff,null);
+  session.phase='mixing';
+  session.activeHandoff={from:selected,to:next,observedStartBeat:8};
+  const mixing=await (await fetch(origin+'/dj-native')).json();
+  assert.deepEqual(mixing.state.handoff,{from:selected,to:next});
+  session.phase='playing';
   const activity=await (await fetch(origin+'/dj-activity')).json();
   assert.equal(activity.status,'playing');
   const art=await fetch(origin+coverPath);

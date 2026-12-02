@@ -28,12 +28,24 @@
               <button id="booth-controls" type="button" title="Booth controls" aria-label="Booth controls" aria-haspopup="dialog" aria-controls="booth-panel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4"/></svg></button>
             </div>
             <div class="stage-tool-group" role="group" aria-label="Stage view">
-              <button id="cinematic" type="button" title="Follow Dot with cinematic cameras" aria-label="Cinematic camera" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5H5v3m11-3h3v3m0 8v3h-3m-8 0H5v-3"/><path d="M10 9.5v5l4.5-2.5z"/></svg></button>
+              <button id="camera-views" type="button" title="Camera views" aria-label="Camera views" aria-controls="camera-panel" popovertarget="camera-panel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4m0 8v4h-4m-8 0H4v-4"/><circle cx="12" cy="12" r="3"/></svg></button>
               <button id="expand" type="button" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="expand-shape" d="M9 4H4v5m11-5h5v5m0 6v5h-5m-6 0H4v-5"/><path class="contract-shape" d="M4 9h5V4m11 5h-5V4m5 11h-5v5m-11-5h5v5"/></svg></button>
             </div>
           </div>
         </nav>
       </div>
+      <section id="camera-panel" class="camera-panel" popover aria-label="Camera views">
+        <fieldset class="camera-modes">
+          <legend>Camera</legend>
+          <label><input type="radio" name="stage-camera" value="wide" checked><span>Wide</span></label>
+          <label><input type="radio" name="stage-camera" value="cinematic"><span>Cinematic</span></label>
+          <label><input type="radio" name="stage-camera" value="booth"><span>Booth Cam</span></label>
+        </fieldset>
+        <label class="sleeve-option">
+          <span><strong>Sleeve Show</strong><small>Reveal incoming cover art during handoffs.</small></span>
+          <input id="sleeve-show-toggle" type="checkbox">
+        </label>
+      </section>
       <section id="dawt-chat" class="dawt-chat" popover role="dialog" aria-labelledby="dawt-chat-heading">
         <header class="chat-heading">
           <h2 id="dawt-chat-heading">Chat with DAWT</h2>
@@ -70,6 +82,25 @@
         </div>
       </section>
       <div id="voice-notice" class="voice-notice" hidden><span id="voice-status" role="status"></span><button id="voice-hear" type="button" hidden>Hear Dot</button></div>
+      <figure id="sleeve-show" class="sleeve-show" aria-label="Incoming record artwork" hidden>
+        <figcaption><strong id="sleeve-title"></strong><span id="sleeve-artist"></span></figcaption>
+        <div id="sleeve-art" class="sleeve-art"></div>
+      </figure>
+      <section id="booth-cam-tracks" class="booth-cam-tracks" aria-label="Booth Cam decks" hidden>
+        <div class="booth-deck-id" data-side="left">
+          <div><span id="booth-cam-left-label">Deck A</span><span id="booth-cam-left-status">Unavailable</span></div>
+          <strong id="booth-cam-left-title"></strong>
+          <meter class="booth-deck-level" id="booth-cam-left-level" min="0" max="1" aria-label="Left deck signal" hidden></meter>
+        </div>
+        <div id="booth-cam-blend" class="booth-cam-blend" hidden>
+          <span>Crossfader</span><div id="booth-cam-fader" role="meter" aria-valuemin="0" aria-valuemax="100" aria-label="Crossfader, left to right"></div>
+        </div>
+        <div class="booth-deck-id" data-side="right">
+          <div><span id="booth-cam-right-label">Deck B</span><span id="booth-cam-right-status">Unavailable</span></div>
+          <strong id="booth-cam-right-title"></strong>
+          <meter class="booth-deck-level" id="booth-cam-right-level" min="0" max="1" aria-label="Right deck signal" hidden></meter>
+        </div>
+      </section>
       <div class="stage-bottom">
         <div id="now-playing" class="now-playing" hidden>
           <div id="record-stage" class="record-stage" aria-hidden="true"></div>

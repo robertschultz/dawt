@@ -11,6 +11,7 @@ import { displayTrackTitle } from './display-track-title.mjs';
 import { upNext } from './up-next.mjs';
 import { PROGRAM_MAX_AGE_MS, programSample, programTransport } from '../../src/program-clock.mjs';
 import { installVenueOptions } from './venue-catalog.mjs';
+import { bindStageCameraControls } from './stage-camera-controls.mjs';
 const clamp = (value,min,max) => Math.max(min,Math.min(value,max));
 function clockText(seconds) {
   const whole=Math.floor(seconds);
@@ -46,6 +47,8 @@ const stage = by('stage');
 const studio = by('studio');
 const boothPanel = by('booth-panel');
 const activityPanel = by('dj-activity');
+const cameraControls = bindStageCameraControls(stage,()=>!boothPanel.open&&!activityPanel.matches(':popover-open')&&
+  !chatPanel.matches(':popover-open')&&!document.fullscreenElement);
 const activityStatus = by('activity-status');
 const activityDetail = by('activity-detail');
 const activityHistoryList = by('activity-history-list');
@@ -69,7 +72,6 @@ try{
   if(saved!==null)soundPreference=saved==='true';
 }catch{}
 let hearStream=soundPreference===true;
-let cinematic = false;
 let operation = null;
 let activityKey = '';
 let renderedActivityHistory;
@@ -147,13 +149,6 @@ function toggleStreamAudio(){
 function getNativeLevel() {
   return hearStream&&usingNativeOutput&&nativeOutput.ready()&&nativeOutput.capture() ? nativeOutput.level() : 0;
 }
-function setCinematic(enabled) {
-  cinematic=enabled;
-  document.body.classList.toggle('cinema-view',enabled);
-  by('cinematic').setAttribute('aria-pressed',String(enabled));
-  by('cinematic').title=enabled?'Return to the wide camera':'Follow Dot with cinematic cameras';
-  world.cinematic(enabled);
-}
 crateVisibility.addEventListener('change',()=>{
   try { localStorage.setItem('dot.showCrates',String(crateVisibility.checked)); } catch {}
 });
@@ -163,14 +158,9 @@ tableVisibility.addEventListener('change',()=>{
 venue.addEventListener('change',()=>{
   try { localStorage.setItem('dot.venue',venue.value); } catch {}
 });
-by('cinematic').addEventListener('click',()=>setCinematic(!cinematic));
 by('booth-controls').addEventListener('click',()=>boothPanel.showModal());
 by('close-booth').addEventListener('click',()=>boothPanel.close());
 boothPanel.addEventListener('click',event=>{if(event.target===boothPanel)boothPanel.close();});
-addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&!boothPanel.open&&!activityPanel.matches(':popover-open')&&
-    !chatPanel.matches(':popover-open')&&!document.fullscreenElement&&cinematic)setCinematic(false);
-});
 function upcomingRecords() {
   const order=nativeState?.order || [];
   return nativeState?.active ? order.slice(Math.max(0,(nativeState.index??-1)+1)) : order;
@@ -342,7 +332,7 @@ async function pollNative() {
     renderActivityHistory();
     const receivedAt=performance.now();
     const sample=programSample(current,follow?.sample,receivedAt,Date.now());
-    const nextFollow={program:current,telemetry:data.telemetry,receivedAt,sample};
+    const nextFollow={program:current,telemetry:data.telemetry,booth:data.booth,receivedAt,sample};
     const {playing,paused}=programTransport(nextFollow,receivedAt,nativeState.phase);
     if(playing&&!follow?.program?.playing)mark('play');
     else if(paused&&follow?.program?.playing)mark('pause');
@@ -475,6 +465,7 @@ function tick() {
     queue:nativeState,playing:frame.recordingPlaying});
   const queued=nextDisplay.upcoming;
   const next=queued ? liveLibrary.find(item=>item.id===queued.id&&(item.artworkPath||item.artworkUrl))||queued : null;
+  const camera=cameraControls.update({session:nativeState,program:follow?.program,next,telemetry:follow?.booth});
   const talk=talkVoice.pose(clock,nativeState);
   talkMix(Boolean(talk?.duckMusic),Boolean(talk?.audibleOutput));
   const recordTarget=crateSelectionTarget(next,{
@@ -486,7 +477,7 @@ function tick() {
     moveFeedbackId:talk?.feedback?.id??0,moveFeedbackName:talk?.feedback?.move||'',
     moveFeedbackDirection:talk?.feedback?.direction??0,
     recordTarget,targetGenre:next?.genre||''};
-  world.update({...payload,gestureId,gesture});
+  world.update({...payload,...camera,gestureId,gesture});
   const scene=world.stageState();
   talkVoice.scene(scene ? {...scene,venue:venueNames.get(scene.venueIndex)||'Unknown'} : null,clock);
   stage.dataset.renderedStage=JSON.stringify(scene);
@@ -495,7 +486,7 @@ function tick() {
   const recordKey=frame.recordFinished?'':frame.currentRecord;
   recordDisplay.warm(next?.artworkPath||next?.artworkUrl);
   recordDisplay.present(recordKey,recordKey?frame.artworkUrl:'',frame.recordingPlaying,frame.artworkFallback);
-  by('now-playing').hidden=!frame.trackTitle||!(cinematic||by('native-hud').checked)||frame.recordFinished;
+  by('now-playing').hidden=camera.boothCam||!frame.trackTitle||!(camera.cinematic||by('native-hud').checked)||frame.recordFinished;
   const trackDisplay=[frame.trackTitle,frame.trackArtist,frame.trackPaused].join('\u001f');
   if(trackDisplay!==trackKey){
     trackKey=trackDisplay;

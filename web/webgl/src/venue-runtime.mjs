@@ -59,7 +59,7 @@ function staticMeshes(source) {
 }
 
 export function createVenueRuntime({scene,floor,load,status}) {
-  let current = null, generation = 0;
+  let current = null, generation = 0, visible = true;
 
   function show(id) {
     const venue = resolveVenue(id);
@@ -76,6 +76,7 @@ export function createVenueRuntime({scene,floor,load,status}) {
     }
     const install = next => {
       current = next;
+      current.group.visible = visible;
       scene.add(current.group);
     };
     const unavailable = () => {
@@ -95,5 +96,6 @@ export function createVenueRuntime({scene,floor,load,status}) {
     return venue;
   }
 
-  return {show, update(seconds,level) { current?.update?.(seconds,level); }};
+  return {show, visible(value) { visible=value; if(current)current.group.visible=value; },
+    update(seconds,level) { if(visible)current?.update?.(seconds,level); }};
 }

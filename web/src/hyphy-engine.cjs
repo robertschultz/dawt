@@ -82,6 +82,16 @@ async function artwork(path) {
 }
 const deckRecord=({id,title,playing,bpm,controls})=>({id,title,playing,bpm,originalBpm:controls?.originalBpm,pitch:controls?.pitch});
 const activityText=(value,max=240)=>typeof value==='string'?value.slice(0,max):'';
+function boothTelemetry(session) {
+  const sample=session.telemetry;
+  if(!Array.isArray(sample?.decks)||!Number.isFinite(sample.sampledAt))return null;
+  return {sessionId:session.id,sampledAt:sample.sampledAt,crossfader:sample.crossfader,
+    boothDecks:sample.decks.slice(0,4).filter(row=>[1,2,3,4].includes(row?.deck)).map(row=>({
+      deck:row.deck,id:trackId(row.id)?row.id:null,title:activityText(row.title,160),
+      loaded:row.loaded,playing:row.playing,unavailable:row.unavailable===true,standby:row.standby===true,
+      level:Number.isFinite(row.level)&&row.level>=0&&row.level<=1?row.level:null,
+    }))};
+}
 const STOP_MESSAGES=Object.freeze({
   pending:'Waiting for VirtualDJ to confirm the deck pause.',
   confirmed:'VirtualDJ confirmed the decks are paused.',
@@ -127,6 +137,9 @@ function publicState(session){
   const nextId=session.active&&Number.isInteger(index)&&index>=0?session.order?.[index+1]?.id:null;
   return {id:session.id,phase:session.phase,active:session.active,index:Number.isInteger(index)?index-offset:index,
     message:block?.detail??session.message,playbackBlock:block,queueTotal:session.order?.length??0,startedAt:session.startedAt,planId:session.executionPlan?.id||null,
+    deckRotation:session.deckRotation,
+    handoff:session.phase==='mixing'&&trackId(session.activeHandoff?.from)&&trackId(session.activeHandoff?.to)
+      ? {from:session.activeHandoff.from,to:session.activeHandoff.to} : null,
     blendFrom:session.phase==='mixing' ? activityText(session.order?.[index]?.title,120) : '',
     blendTitle:session.phase==='mixing' ? activityText(session.order?.find(t=>t.id===session.activeHandoff?.to)?.title ||
       session.order?.[index+1]?.title,120) : '',
@@ -183,7 +196,7 @@ function getState(){
     const safe=publicState(session);
     const p=own.program;
     const t=own.telemetry;
-    return {state:safe,
+    return {state:safe,booth:boothTelemetry(session),
       program:p&&{connected:p.connected,playing:p.playing,current:p.current,session:p.session,
         sessionPhase:p.sessionPhase,transitionInSeconds:p.transitionInSeconds,clock:p.clock,
         positionSeconds:p.positionSeconds,durationSeconds:p.durationSeconds,
