@@ -8,7 +8,7 @@ const labels = {
   awaiting: 'Awaiting next track',
 };
 
-export function upNext({ currentId, program, queue, playing }) {
+export function upNext({ currentId, program, queue, playing, paused }) {
   const sampledAt = program?.clock?.sampledAtUnixMs;
   // Engine instance IDs survive set restarts. A program sample must belong
   // to this playback run before it can be paired with the queue.
@@ -26,6 +26,9 @@ export function upNext({ currentId, program, queue, playing }) {
   // Program and queue are sampled separately. Its countdown belongs to the
   // current pair only when the IDs and playback phase still agree.
   const scheduledPhase = queue?.phase === 'playing' || queue?.phase === 'mixing';
+  // Queue work is current even while the native beat clock refreshes. A
+  // confirmed pause and a different playback run still clear the fallback.
+  const activeQueue = sameRun && scheduledPhase && !paused;
   const timingMatches = Boolean(playing && upcoming && atQueueHead && scheduledPhase && !queue.handoffHeld &&
     program.nextTrack?.id === upcoming.id && program.sessionPhase === queue.phase);
 
@@ -35,7 +38,7 @@ export function upNext({ currentId, program, queue, playing }) {
     currentId === queue.rolling.currentId;
   let state = verifiedHold ? 'held' : 'hidden';
   if (upcoming) state = 'committed';
-  else if (queue?.active && playing) {
+  else if (queue?.active && (playing || activeQueue)) {
     const search = sameRun ? queue.search?.status : null;
     const preparation = sameRun ? queue.stagedStatus : null;
     const rolling = sameRun ? queue.rolling?.status : null;

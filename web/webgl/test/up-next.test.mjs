@@ -9,7 +9,7 @@ const session = 'fixture-run';
 const startedAt = 120;
 
 function project({
-  current = 0, next, index = current, order = tracks, playing = true, active = true,
+  current = 0, next, index = current, order = tracks, playing = true, paused = false, active = true,
   phase = 'playing', programPhase = phase, programSession = session,
   sampledAtUnixMs = startedAt * 1000 + 500, ...status
 } = {}) {
@@ -17,7 +17,7 @@ function project({
     currentId: tracks[current]?.id,
     program: { session: programSession, current: tracks[current]?.id,
       sessionPhase: programPhase, nextTrack: tracks[next], clock: { sampledAtUnixMs } },
-    queue: { id: session, active, order, index, phase, startedAt, ...status }, playing,
+    queue: { id: session, active, order, index, phase, startedAt, ...status }, playing, paused,
   });
 }
 
@@ -57,6 +57,19 @@ test('a stale program snapshot cannot show a previous or alternate track', () =>
   const sameTitle = project({ current: 2, next: 4, order: [...tracks.slice(0, 3), { ...tracks[3], title: tracks[4].title }] });
   assert.equal(sameTitle.recordingId, '3');
   assert.equal(sameTitle.timingMatches, false);
+});
+
+test('a brief native clock gap keeps current-run queue work visible without a stale countdown', () => {
+  const tail = { next: 1, order: tracks.slice(0, 1), rolling: { status: 'searching' } };
+  const gap = { ...tail, playing: false };
+  assert.deepEqual([project(tail),project(gap),project(tail)].map(row => row.label),
+    ['Finding a track','Finding a track','Finding a track']);
+  assert.equal(project({ ...gap, phase: 'mixing', stagedStatus: 'analyzing' }).label, 'Preparing the next track');
+  assert.equal(project({ ...gap, order: tracks.slice(0, 2) }).timingMatches, false);
+  for (const change of [{ paused: true }, {active: false}, {phase: 'stopping'},
+    {phase: 'takeover'}, {programSession: 'older-run'}, {sampledAtUnixMs: startedAt * 1000 - 1}]) {
+    assert.equal(project({ ...gap, ...change }).visible, false, JSON.stringify(change));
+  }
 });
 
 test('a successor can be shown during crossover without using the preceding mix countdown', () => {

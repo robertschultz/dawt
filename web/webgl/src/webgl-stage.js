@@ -274,6 +274,12 @@ export function createWebGLStage(container,status) {
     const widthNeed=show.length>1?6.5:showCrates||showTable?6.2:4.7;
     let distance=Math.max(8.2,widthNeed/(2*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*camera.aspect));
     let cameraX=0, cameraY=3.18, focusX=0, focusY=showCrates?1.85:showTable?1.5:1.2;
+    if(showTable&&!cinematic&&!boothCam){
+      // Let the front of the cabinet clear the persistent HUD in wide views.
+      const cabinetRoom=THREE.MathUtils.clamp((camera.aspect-1.10)/.42,0,1);
+      distance*=1+.17*cabinetRoom;
+      focusY-=.55*cabinetRoom;
+    }
     if(cinematic&&!reduced){
       const cycle=(seconds%25)/25;
       cameraX=Math.sin(cycle*Math.PI*2)*1.4;

@@ -450,8 +450,9 @@ function tick() {
     claim:clock<claimUntil,gestureId,gesture,...payload});
   stage.dataset.music=JSON.stringify({source:'native',...payload,gesture,gestureId});
   const recordKey=frame.recordFinished?'':frame.currentRecord;
+  const recordMotion=frame.recordFinished||frame.transportPaused?false:frame.recordingPlaying||null;
   recordDisplay.warm(next?.artworkUrl);
-  recordDisplay.present(recordKey,frame.artworkUrl,frame.recordingPlaying);
+  recordDisplay.present(recordKey,frame.artworkUrl,recordMotion);
   by('now-playing').hidden=!frame.trackTitle||!(cinematic||by('native-hud').checked)||frame.recordFinished;
   const trackDisplay=[frame.trackTitle,frame.trackArtist,frame.trackPaused].join('\u001f');
   if(trackDisplay!==trackKey){

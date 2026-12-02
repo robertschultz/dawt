@@ -474,7 +474,7 @@ function tick() {
   frame.level=getNativeLevel();
   if(hearStream&&usingNativeOutput)syncStreamAudioControls();
   const nextDisplay=upNext({currentId:frame.currentRecord,program:follow?.program,
-    queue:nativeState,playing:frame.recordingPlaying});
+    queue:nativeState,playing:frame.recordingPlaying,paused:frame.transportPaused});
   const queued=nextDisplay.upcoming;
   const next=queued ? liveLibrary.find(item=>item.id===queued.id&&(item.artworkPath||item.artworkUrl))||queued : null;
   const camera=cameraControls.update({session:nativeState,program:follow?.program,next,telemetry:follow?.booth});
@@ -496,8 +496,9 @@ function tick() {
   stage.dataset.music=JSON.stringify({source:'native',...payload,gesture,gestureId,musicGain:nativeOutput.audio.volume,
     audio:hearStream&&usingNativeOutput?nativeOutput.diagnostics():null});
   const recordKey=frame.recordFinished?'':frame.currentRecord;
+  const recordMotion=frame.recordFinished||frame.transportPaused?false:frame.recordingPlaying||null;
   recordDisplay.warm(next?.artworkPath||next?.artworkUrl);
-  recordDisplay.present(recordKey,recordKey?frame.artworkUrl:'',frame.recordingPlaying,frame.artworkFallback);
+  recordDisplay.present(recordKey,recordKey?frame.artworkUrl:'',recordMotion,frame.artworkFallback);
   setHidden(by('now-playing'),camera.boothCam||!frame.trackTitle||
     !(camera.cinematic||by('native-hud').checked)||frame.recordFinished);
   const trackDisplay=[frame.trackTitle,frame.trackArtist,frame.trackPaused].join('\u001f');
