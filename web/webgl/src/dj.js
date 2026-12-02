@@ -2,6 +2,7 @@ import { crateRecords, crateSelectionTarget } from './crate-records.mjs';
 import { createWebGLStage } from './webgl-stage.js';
 import { resolveActivity, searchCounts } from '../../src/dj-activity.js';
 import { bindDotVoice } from './dj-voice.js';
+import { bindDawtChat } from './dj-chat.js';
 import { createNowRecord } from '../../src/now-record.js';
 import { createVirtualDJOutput } from './virtualdj-audio.js';
 import { createTalkMix } from '../../src/talk-mix.js';
@@ -23,6 +24,12 @@ const talkVoice=bindDotVoice({
   button:by('talk-to-dot'),mute:by('talk-mute'),notice:by('voice-notice'),label:by('voice-status'),hear:by('voice-hear'),
   onEngage:()=>{if(soundPreference!==false)streamAudio(true);},
   onPlayRequest:()=>{if(soundPreference!==false)streamAudio(true);}
+});
+const chatPanel=by('dawt-chat');
+bindDawtChat({
+  panel:chatPanel,form:by('dawt-chat-form'),input:by('dawt-chat-input'),send:by('dawt-chat-send'),
+  status:by('dawt-chat-status'),log:by('dawt-chat-log'),
+  onPlayback:()=>{if(soundPreference!==false)streamAudio(true);},
 });
 const recordStage=by('record-stage');
 const recordDisplay=createNowRecord(recordStage);
@@ -154,7 +161,8 @@ by('booth-controls').addEventListener('click',()=>boothPanel.showModal());
 by('close-booth').addEventListener('click',()=>boothPanel.close());
 boothPanel.addEventListener('click',event=>{if(event.target===boothPanel)boothPanel.close();});
 addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&!boothPanel.open&&!activityPanel.matches(':popover-open')&&!document.fullscreenElement&&cinematic)setCinematic(false);
+  if(event.key==='Escape'&&!boothPanel.open&&!activityPanel.matches(':popover-open')&&
+    !chatPanel.matches(':popover-open')&&!document.fullscreenElement&&cinematic)setCinematic(false);
 });
 function upcomingRecords() {
   const order=nativeState?.order || [];

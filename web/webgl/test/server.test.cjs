@@ -221,6 +221,68 @@ test('canonical queue projects bounded preparation and hold for the WebGL countd
   }
 });
 
+test('Type to DAWT sends only one bounded operator turn and returns exact receipts',async t=>{
+  const messageId='abc00000-0000-4000-8000-000000000001';
+  const voiceId='abc00000-0000-4000-8000-000000000002';
+  const playId='abc00000-0000-4000-8000-000000000003';
+  const calls=[];
+  const state={messages:[],status:'pending',message:'Checking your direction.',privateFixture:'not public'};
+  const engine=await listen(t,createServer(async(request,response)=>{
+    const reply=(value,status=200)=>response.writeHead(status,{'content-type':'application/json'})
+      .end(JSON.stringify(value));
+    if(request.url==='/api/config')return reply({service:'hyphy-engine-music',token:'fixture-token'});
+    assert.equal(request.url,'/api/dj-agent');
+    assert.equal(request.headers['x-dj-token'],'fixture-token');
+    if(request.method==='POST'){
+      const chunks=[];
+      for await(const chunk of request)chunks.push(chunk);
+      const body=JSON.parse(Buffer.concat(chunks));
+      calls.push(body);
+      state.messages.push({id:body.messageId,role:'user',source:body.source,text:body.text});
+    }
+    return reply(state);
+  }));
+  const origin=await listen(t,createWebGLServer({engine:canonicalEngine(t,engine)}));
+  const send=(body,headers)=>post(origin,'/dj-chat',{action:'send',messageId,text:'  What comes next?  ',...body},headers);
+  const progress=id=>post(origin,'/dj-chat',{action:'progress',messageId:id});
+  assert.equal((await send({},{origin:'http://outside.test'})).status,403);
+  assert.equal((await send({},{'sec-fetch-site':'cross-site'})).status,403);
+  assert.equal((await send({messageId:'missing'})).status,400);
+  assert.equal((await send({text:'a'.repeat(1601)})).status,400);
+  assert.equal(calls.length,0);
+  const accepted=await send({source:'voice',token:'ignore me',approveSessionCuration:true});
+  assert.equal(accepted.status,200);
+  assert.deepEqual(await accepted.json(),{working:true,message:'Checking your direction.',playbackStarted:false});
+  assert.deepEqual(calls,[{
+    action:'message',source:'typed',messageId,text:'What comes next?',queueMode:'steer',
+    approveRequest:true,approvePreparation:true,
+  }]);
+  state.status='ready';
+  state.message='Must never reach the requester.';
+  state.messages.push({id:'planner-reply',role:'assistant',text:'A slower house track.'},
+    {id:voiceId,role:'user',source:'voice',text:'Unrelated Talk transcript.'});
+  state.conversation={turns:[{requestId:messageId,messageId:'planner-reply'}]};
+  assert.deepEqual(await (await progress(messageId)).json(),
+    {working:false,message:'A slower house track.',playbackStarted:false});
+  assert.equal((await progress(voiceId)).status,404);
+  assert.equal(calls.length,1);
+  state.playbackRequest={id:playId,status:'preparing',message:'Verifying the opening.'};
+  assert.deepEqual(await (await send({messageId:playId,text:'Play some disco'})).json(),
+    {working:true,message:'Verifying the opening.',playbackStarted:false});
+  state.playbackRequest={id:playId,status:'playing',message:'The opening track is playing.'};
+  assert.deepEqual(await (await progress(playId)).json(),
+    {working:false,message:'The opening track is playing.',playbackStarted:true});
+  assert.equal(calls.length,2);
+  state.playbackRequest=null;
+  assert.deepEqual(await (await progress(playId)).json(),
+    {working:false,message:'DAWT received your message.',playbackStarted:false});
+  const stopId='abc00000-0000-4000-8000-000000000004';
+  state.messages.push({id:stopId,role:'user',source:'typed'},
+    {id:stopId+'-reply',role:'assistant',source:'engine',text:'Stopping the music. Waiting for deck confirmation.'});
+  assert.deepEqual(await (await progress(stopId)).json(),
+    {working:false,message:'Stop request sent. Check Playback in Booth controls for the deck status.',playbackStarted:false});
+});
+
 test('audio relay accepts an exact loopback origin only',()=>{
   assert.equal(loopbackRelay('http://127.0.0.1:44281').port,'44281');
   for(const url of ['https://127.0.0.1','http://localhost:44281','http://127.0.0.1/path',
