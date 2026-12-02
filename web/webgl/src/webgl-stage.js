@@ -1,50 +1,17 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createSpinMotion, createTalkMotion, dampAngle } from './talk-motion.mjs';
 import { createDanceClock } from './dance-clock.mjs';
 import { createChoreography, createDanceCast, DANCE_MOVES } from './choreography.mjs';
 import { createSleeveClearance } from './sleeve-clearance.mjs';
-
-const venues = [
-  'warehouse','festival','nightclub','boiler-room','rooftop','desert','arcade','pier',
-  'listening','observatory','end-up','tunnel','public-works','san-francisco','los-angeles',
-  'rose-bowl',null,null,null,null,'alive-pyramid',
-];
-const colors = [0x191f29,0x76524e,0x22254a,0x25262c,0x595773,0x896052,0x343155,0x4c6878,
-  0x4d3e36,0x111e33,0x314050,0x2a2943,0x423038,0x557586,0x5b5e7e,0x634f56,
-  0x1c2533,0xf1e7d7,0xc4b2e2,0x9ac6b1,0x171b30];
+import { createVenueRuntime } from './venue-runtime.mjs';
 const names = ['Dot'];
 const workPoses={dig:'checking the crates',prepare:'checking the next cue',mix:'lining up the handoff'};
 const feedbackMoves={spin:'turn',jump:'hop',glide:'two-step',nod:'bounce',roll:'dip'};
 const smooth = t => t*t*(3-2*t);
 const edge = THREE.MathUtils.clamp;
 const modelUrl = name => `/models/${name}.glb`;
-
-function staticMeshes(source) {
-  source.updateMatrixWorld(true);
-  const groups = new Map();
-  source.traverse(mesh => {
-    if (!mesh.isMesh || Array.isArray(mesh.material)) return;
-    const geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
-    const key = [mesh.material.uuid,Boolean(geometry.index),...Object.keys(geometry.attributes).sort()].join('|');
-    const group = groups.get(key) || {material:mesh.material,geometries:[]};
-    group.geometries.push(geometry);
-    groups.set(key,group);
-  });
-  const result = new THREE.Group();
-  for (const {material,geometries} of groups.values()) {
-    const combined = mergeGeometries(geometries);
-    if (combined) {
-      const mesh = new THREE.Mesh(combined,material);
-      mesh.receiveShadow = true;
-      result.add(mesh);
-    }
-    geometries.forEach(geometry => geometry.dispose());
-  }
-  return result.children.length ? result : source;
-}
 
 function addLight(scene,color,intensity,position) {
   const light=new THREE.DirectionalLight(color,intensity);
@@ -87,16 +54,15 @@ export function createWebGLStage(container,status) {
   const floor=new THREE.Mesh(new THREE.PlaneGeometry(66,66),
     new THREE.MeshStandardMaterial({roughness:.84,color:0x333944}));
   floor.rotation.x=-Math.PI/2;floor.position.y=-.018;floor.receiveShadow=true;scene.add(floor);
-  const set=new THREE.Group();scene.add(set);
   const booth=new THREE.Group(), crateRack=new THREE.Group();
   scene.add(booth,crateRack);
   const loader=new GLTFLoader();
   const load=async name => (await loader.loadAsync(modelUrl(name))).scene;
+  const venueRuntime=createVenueRuntime({scene,floor,load,status});
 
   const cast = object => object.traverse(item => { if(item.isMesh){item.castShadow=true;item.receiveShadow=true;} });
-  let standardTable,pyramidTable,sleeve,sleeveBounds;
-  load('booth').then(model=>{standardTable=model;booth.add(model);cast(model);}).catch(()=>{});
-  load('pyramid-podium').then(model=>{pyramidTable=model;model.visible=false;booth.add(model);cast(model);}).catch(()=>{});
+  let sleeve,sleeveBounds;
+  load('booth').then(model=>{booth.add(model);cast(model);}).catch(()=>{});
   load('crates').then(model=>{crateRack.add(model);cast(model);}).catch(()=>{});
   load('sleeve').then(model=>{
     sleeve=model;sleeveBounds=new THREE.Box3().setFromObject(model);
@@ -139,31 +105,7 @@ export function createWebGLStage(container,status) {
     }finally{character.pending=false;}
   }
 
-  let mode=-1, generation=0, currentVenue=null;
-  function selectVenue(index) {
-    status.textContent='WebGL stage ready';status.classList.add('station-live');
-    mode=index;
-    const request=++generation;
-    scene.background=new THREE.Color(colors[index]??colors[0]);
-    scene.fog=new THREE.FogExp2(colors[index]??colors[0],index===1?.026:.037);
-    floor.material.color.setHex(colors[index]??colors[0]).multiplyScalar(index>=16&&index<=19?.9:.66);
-    if(currentVenue){
-      set.remove(currentVenue);
-      currentVenue.traverse(mesh=>{if(mesh.isMesh)mesh.geometry.dispose();});
-      currentVenue=null;
-    }
-    const venue=venues[index];
-    if(!venue)return;
-    load('venue-'+venue).then(source=>{
-      if(request!==generation)return;
-      currentVenue=staticMeshes(source);
-      set.add(currentVenue);
-    }).catch(()=>{
-      if(request!==generation)return;
-      status.textContent='Stage model unavailable. Using the studio background';
-      status.classList.remove('station-live');
-    });
-  }
+  let mode=-1;
 
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const position=new THREE.Vector3(0,3.3,9.3);
@@ -218,9 +160,10 @@ export function createWebGLStage(container,status) {
     if(lost||document.hidden)return;
     if(sampleAt===null)sampleAt=now;
     const seconds=(now-launch)/1000;
-    if(frame.venue!==mode)selectVenue(frame.venue);
+    if(frame.venue!==mode)mode=venueRuntime.show(frame.venue).id;
     const {playing,showCrates,showTable,talkPhase,talkLevel,talkEmotion,talkGesture}=frame;
     musicLevel=THREE.MathUtils.lerp(musicLevel,playing?edge(frame.level||0,0,1):0,1-Math.exp(-dt*7));
+    venueRuntime.update(reduced?0:seconds,reduced?0:musicLevel);
     if(frame.moveFeedbackId&&frame.moveFeedbackId!==feedbackId){
       feedbackId=frame.moveFeedbackId;
       const name=feedbackMoves[frame.moveFeedbackName]??frame.moveFeedbackName;
@@ -233,8 +176,6 @@ export function createWebGLStage(container,status) {
     if(frame.recordTarget && frame.recordTarget!==target){target=frame.recordTarget;selectedAt=now;}
     if(!frame.recordTarget && now-selectedAt>2400)target='';
     booth.visible=showTable;
-    if(standardTable)standardTable.visible=mode!==20 || !pyramidTable;
-    if(pyramidTable)pyramidTable.visible=mode===20;
     crateRack.visible=showCrates;crateRack.position.y=showTable?0:-.88;
     const age=(now-selectedAt)/1000;
     const picking=showCrates&&age>=0&&age<2.15;

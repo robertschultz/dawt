@@ -34,18 +34,52 @@ function canonicalEngine(t,origin) {
   return require(filename);
 }
 
-test('public model manifest contains actual sources and covers the renderer',()=>{
+test('public model manifest contains actual sources and covers the venue catalog',async()=>{
+  const {venueCatalog,resolveVenue,DEFAULT_VENUE}=await import('../src/venue-catalog.mjs');
   const dir=join(__dirname,'..');
-  const renderer=readFileSync(join(dir,'src','webgl-stage.js'),'utf8');
-  const venueSection=renderer.split('const venues = [')[1].split('];')[0];
-  const stageModels=[...venueSection.matchAll(/'([a-z-]+)'/g)].map(match=>'venue-'+match[1]);
+  const stageModels=venueCatalog.flatMap(venue=>venue.asset?[venue.asset]:[]);
   assert.deepEqual(new Set(Object.keys(models)),new Set([
-    ...stageModels,'dot','dot-headphones','booth','crates','sleeve','pyramid-podium',
+    ...stageModels,'dot','dot-headphones','booth','crates','sleeve',
   ]));
+  assert.equal(new Set(venueCatalog.map(venue=>venue.id)).size,venueCatalog.length);
+  for(const retired of [2,6,10,15,20]){
+    assert.equal(resolveVenue(retired).id,DEFAULT_VENUE);
+    assert.equal(venueCatalog.some(venue=>venue.id===retired),false);
+  }
   for(const source of Object.values(models)){
     assert.match(source,/^assets\/[a-z0-9/-]+\.fbx$/);
     assert.ok(readFileSync(join(dir,'../..',source)).length);
   }
+});
+
+test('switching venues disposes old procedural and late-loaded scene resources',async()=>{
+  const THREE=await import('three');
+  const {createVenueRuntime}=await import('../src/venue-runtime.mjs');
+  const scene=new THREE.Scene();
+  const floor={material:new THREE.MeshStandardMaterial()};
+  const status={classList:{add(){},remove(){}}};
+  const delayed=Promise.withResolvers();
+  const runtime=createVenueRuntime({scene,floor,status,load:()=>delayed.promise});
+  assert.equal(runtime.show(0).title,'Warehouse');
+  assert.equal(runtime.show(24).title,'Red Rocks Amphitheatre');
+  assert.equal(scene.children.length,1);
+  assert.equal(floor.material.color.getHex(),0x65463d);
+  const oldMesh=scene.children[0].getObjectByProperty('isMesh',true);
+  assert.ok(oldMesh?.geometry);
+  let oldDisposed=false;
+  oldMesh.geometry.addEventListener('dispose',()=>{oldDisposed=true;});
+  let sourceDisposed=false;
+  const source=new THREE.Group();
+  const staleGeometry=new THREE.BoxGeometry();
+  staleGeometry.addEventListener('dispose',()=>{sourceDisposed=true;});
+  source.add(new THREE.Mesh(staleGeometry,new THREE.MeshStandardMaterial()));
+  delayed.resolve(source);
+  await delayed.promise;
+  assert.equal(scene.children.length,1);
+  assert.equal(sourceDisposed,true);
+  assert.equal(runtime.show(16).title,'Studio · Charcoal');
+  assert.equal(scene.children.length,0);
+  assert.equal(oldDisposed,true);
 });
 
 test('local renderer serves files and reports disconnected Engine and audio',async t=>{
