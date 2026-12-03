@@ -71,6 +71,8 @@ const transport = by('transport');
 const mix = by('mix');
 const freshSet=by('fresh-set');
 const pacing=by('set-pacing');
+const cadenceHelp=by('mix-cadence-help');
+const cadenceDescription=cadenceHelp.textContent;
 const message = by('message');
 const status = by('stream-state');
 let liveLibrary = [];
@@ -227,6 +229,9 @@ freshSet.addEventListener('click',()=>{
 virtualDJIdeas.addEventListener('change',()=>void nativeAction({
   action:'virtualdj-ideas',enabled:virtualDJIdeas.checked
 }));
+pacing.addEventListener('change',()=>{
+  if(nativeState?.mixCadence)void nativeAction({action:'mix-cadence',mode:pacing.value,previous:nativeState.mixCadence});
+});
 async function nativeAction(payload, reaction) {
   if (busy) return;
   mutationRevision++;
@@ -248,7 +253,7 @@ async function nativeAction(payload, reaction) {
       followKey=nativeKey='';
     }
     if(payload.action==='virtualdj-ideas')notice(state.virtualDJIdeas?.enabled ? 'VirtualDJ Ideas enabled' : 'VirtualDJ Ideas disabled');
-    else notice(state.message || 'Hyphy Engine accepted the action');
+    else notice(state.mixCadenceMessage || state.message || 'Hyphy Engine accepted the action');
     renderLibrary();
   } catch(error){
     nativeError=error.message;
@@ -323,7 +328,14 @@ function updateButtons() {
   transport.title=!running&&size>12?'Use New set to start a fresh queue.':'';
   freshSet.disabled=!nativeState||busy||livePlay||nativeState.active;
   transport.textContent=running?'Stop set':'Start set';
-  pacing.disabled=busy||running;
+  const mode=nativeState?.mixCadence;
+  pacing.disabled=busy||!mode;
+  if(!busy&&mode)pacing.value=mode;
+  const intervals=nativeState?.activeEntryCadence;
+  const cadenceText=!mode&&nativeState?'Update Hyphy Engine to change mix cadence.':running&&intervals
+    ? `${cadenceDescription} This set uses ${intervals.length?`${intervals.join(' / ')} s entry targets`:'measured phrase timing'}.`
+    : cadenceDescription;
+  if(cadenceHelp.textContent!==cadenceText)cadenceHelp.textContent=cadenceText;
   mix.disabled=busy||!livePlay||!nativeState?.canMixNow;
   mix.title=mix.disabled?'Hyphy Engine enables early mixing when the next deck is cued.':'Mix into the next record';
   renderQueue();
@@ -331,10 +343,7 @@ function updateButtons() {
 transport.addEventListener('click',()=>{
   const stopping=transport.textContent==='Stop set';
   if(!stopping&&soundPreference===true)streamAudio(true);
-  const setting=pacing.value;
-  const timing=setting.startsWith('blend-')?{blendSeconds:Number(setting.slice(6))}:
-    setting==='standard'?{}:{seconds:Number(setting)};
-  void nativeAction(stopping?{action:'stop'}:{action:'start',...timing},stopping?null:'cue');
+  void nativeAction({action:stopping?'stop':'start'},stopping?null:'cue');
 });
 mix.addEventListener('click',()=>void nativeAction({action:'mix'},'mix'));
 

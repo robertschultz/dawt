@@ -112,3 +112,4 @@
 .booth-panel .record:not(.native){grid-template-columns:minmax(0,1fr) 70px 68px}
 .booth-panel .record:not(.native) .artist{display:none}
 @media(max-width:390px){.panel-content{padding:10px}.record.native .choices button{padding:4px;font-size:10px}}
+.setting-help{margin:0;color:var(--muted);font-size:12px;line-height:1.45}

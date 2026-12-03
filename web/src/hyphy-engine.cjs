@@ -4,6 +4,7 @@ const port=Number(process.env.HYPHY_STAGE_ENGINE_PORT||process.env.DOT_AFTERHOUR
 if (!Number.isInteger(port)||port<1024||port>65535) throw Error('Invalid Hyphy Engine port');
 const MAX_RESPONSE=3_000_000;
 const LIVE_SESSION='/api/set-session?view=live';
+const MIX_CADENCES=['measured','test-30','test-60'];
 let statusRequest;
 let activityRequest;
 let mutation=false;
@@ -141,6 +142,9 @@ function publicState(session){
   return {id:session.id,phase:session.phase,active:session.active,index:Number.isInteger(index)?index-offset:index,
     message:block?.detail??session.message,playbackBlock:block,queueTotal:session.order?.length??0,startedAt:session.startedAt,planId:session.executionPlan?.id||null,
     deckRotation:session.deckRotation,
+    mixCadence:MIX_CADENCES.includes(session.mixCadence)?session.mixCadence:null,
+    activeEntryCadence:session.active&&session.startedAt!=null&&session.mixStyle==='phrase'
+      ? (session.entryCadence||[]) : null,
     virtualDJIdeas:session.virtualDJIdeasAvailable===true ? {enabled:session.useVirtualDJIdeas===true} : null,
     handoff:session.phase==='mixing'&&trackId(session.activeHandoff?.from)&&trackId(session.activeHandoff?.to)
       ? {from:session.activeHandoff.from,to:session.activeHandoff.to} : null,
@@ -230,6 +234,22 @@ async function run(input) {
       if(typeof input.enabled!=='boolean')throw Error('Choose whether to use VirtualDJ Ideas.');
       return publicState(await post('/api/set-session',{action:input.action,enabled:input.enabled}));
     }
+    if(input.action==='mix-cadence'){
+      if(!MIX_CADENCES.includes(input.mode)||!MIX_CADENCES.includes(input.previous))
+        throw Error('Choose a supported mix cadence.');
+      const {settings}=await request('/api/dj-agent',undefined,cfg.token);
+      if(!settings?.capabilities?.includes('mixCadence'))
+        throw Object.assign(Error('Update Hyphy Engine to change mix cadence.'),{status:409});
+      if(settings.mixCadence!==input.previous)
+        throw Object.assign(Error('Mix cadence changed. Check the current setting and try again.'),{status:409});
+      const requestId=randomUUID();
+      const reply=await request('/api/dj-agent',{action:'settings',requestId,expected:settings.expected,
+        change:{kind:'mixCadence',value:input.mode}},cfg.token);
+      const receipt=reply.settings?.receipt;
+      if(receipt?.id!==requestId||receipt.status!=='confirmed')
+        throw Object.assign(Error('Hyphy Engine could not confirm the mix cadence.'),{status:409});
+      return {...publicState(await request(LIVE_SESSION)),mixCadenceMessage:activityText(receipt.message,180)};
+    }
     if(input.action==='search'){
       if(typeof input.query!=='string'||!input.query.trim()||input.query.length>120)throw Error('Enter a track, artist or crate search under 120 characters.');
       return publicState(await post('/api/library',{action:'search',query:input.query.trim(),bpmMin:40,bpmMax:300}));
@@ -261,10 +281,22 @@ async function run(input) {
       if((seconds!==null&&!supported.includes(seconds))||
         (blendSeconds!==null&&!supported.includes(blendSeconds))||
         (seconds!==null&&blendSeconds!==null))throw Error('Choose a supported set pacing option.');
-      const ids=input.ids||current.order?.map(track=>track.id)||[];
+      const currentIds=current.order?.map(track=>track.id)||[];
+      const ids=input.ids||currentIds;
       if(ids.length<2)throw Error('Queue at least two tracks to start a set.');
       const measured=seconds===null&&blendSeconds===null;
-      await post('/api/set-session',{action:'plan',ids,seconds:seconds??(measured?30:60),excerptBars:0,
+      const plan=current.executionPlan;
+      if(measured&&current.mixStyle==='phrase'&&plan?.applied&&plan.id&&
+        ids.length===currentIds.length&&ids.every((id,index)=>id===currentIds[index])){
+        if(current.phase!=='ready')
+          throw Object.assign(Error('Reapply the saved mix plan in Hyphy Engine, or choose New set to start a fresh queue.'),{status:409});
+        const expected={sessionId:current.id,planId:plan.id,trackIds:currentIds};
+        return publicState(await post('/api/set-session',{action:'start',rollingQueue:true,
+          startRequestId:randomUUID().replaceAll('-',''),expected}));
+      }
+      const cadence=measured&&MIX_CADENCES.includes(current.mixCadence)
+        ? {useMixCadence:true} : {seconds:seconds??(measured?30:60)};
+      await post('/api/set-session',{action:'plan',ids,...cadence,excerptBars:0,
         maxTempoShift:current.maxTempoShift??8,mixStyle:measured?'phrase':'quick',quickBlendSeconds:blendSeconds});
       return publicState(await post('/api/set-session',{action:'start',prepareWhilePlaying:measured,rollingQueue:true}));
     }

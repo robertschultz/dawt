@@ -42,6 +42,8 @@ const expand = by('expand');
 const transport = by('transport');
 const mix = by('mix');
 const pacing=by('set-pacing');
+const cadenceHelp=by('mix-cadence-help');
+const cadenceDescription=cadenceHelp.textContent;
 const message = by('message');
 const status = by('stream-state');
 const owner = crypto.randomUUID();
@@ -236,6 +238,9 @@ by('native-search').addEventListener('submit',event=>{
   event.preventDefault();
   void nativeAction({action:'search',query:by('catalog-query').value});
 });
+pacing.addEventListener('change',()=>{
+  if(nativeState?.mixCadence)void nativeAction({action:'mix-cadence',mode:pacing.value,previous:nativeState.mixCadence});
+});
 async function nativeAction(payload, reaction) {
   if (busy) return;
   busy=true; nativeError='';
@@ -243,13 +248,13 @@ async function nativeAction(payload, reaction) {
   updateButtons();
   try {
     const response=await fetch('/dj-native',{method:'POST',headers:{
-      'Content-Type':'application/json','X-Dot-Hyphy Engine':'1'
+      'Content-Type':'application/json','X-Dot-Afterhours':'1'
     },body:JSON.stringify(payload)});
     const state=await response.json();
     if(!response.ok) throw Error(state.error||'Hyphy Engine declined the action');
     if(reaction)mark(reaction);
     nativeState=state;
-    notice(state.message || 'Hyphy Engine accepted the action');
+    notice(state.mixCadenceMessage || state.message || 'Hyphy Engine accepted the action');
     renderLibrary();
   } catch(error){
     nativeError=error.message;
@@ -313,7 +318,14 @@ function updateButtons() {
   const running=livePlay||Boolean(nativeState?.active&&!['discovering','catalog-ready'].includes(nativeState.phase));
   transport.disabled=busy||(!running&&(!nativeState?.connected||(nativeState?.order?.length||0)<2));
   transport.textContent=running?'Stop set':'Start set';
-  pacing.disabled=busy||running;
+  const mode=nativeState?.mixCadence;
+  pacing.disabled=busy||!mode;
+  if(!busy&&mode)pacing.value=mode;
+  const intervals=nativeState?.activeEntryCadence;
+  const cadenceText=!mode&&nativeState?'Update Hyphy Engine to change mix cadence.':running&&intervals
+    ? `${cadenceDescription} This set uses ${intervals.length?`${intervals.join(' / ')} s entry targets`:'measured phrase timing'}.`
+    : cadenceDescription;
+  if(cadenceHelp.textContent!==cadenceText)cadenceHelp.textContent=cadenceText;
   mix.disabled=busy||!livePlay||!nativeState?.canMixNow;
   mix.title=mix.disabled?'Hyphy Engine enables early mixing when the next deck is cued.':'Mix into the next record';
   renderQueue();
@@ -322,10 +334,7 @@ transport.addEventListener('click',()=>{
   const stopping=transport.textContent==='Stop set';
   if(!stopping&&soundPreference!==false)streamAudio(true);
   claimUntil=performance.now()+350;
-  const setting=pacing.value;
-  const timing=setting.startsWith('blend-')?{blendSeconds:Number(setting.slice(6))}:
-    setting==='standard'?{}:{seconds:Number(setting)};
-  void nativeAction(stopping?{action:'stop'}:{action:'start',...timing},stopping?null:'cue');
+  void nativeAction({action:stopping?'stop':'start'},stopping?null:'cue');
 });
 mix.addEventListener('click',()=>void nativeAction({action:'mix'},'mix'));
 

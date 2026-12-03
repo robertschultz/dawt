@@ -47,6 +47,12 @@ before(async () => {
     }
     else if (req.url === '/api/set-session' || req.url === '/api/library') result = session;
     else if (req.url === '/api/voice') result = voice;
+    else if (req.url === '/api/dj-agent' && body?.action === 'settings') {
+      assert.deepEqual(body.expected, agent.settings.expected);
+      agent.settings.mixCadence = session.mixCadence = body.change.value;
+      agent.settings.receipt = { id: body.requestId, status: 'confirmed', message: 'Mix cadence saved for the next set.' };
+      result = agent;
+    }
     else if (req.url.split('?')[0] === '/api/dj-agent') result = agent;
     else { res.writeHead(404); result = { error: 'Fixture endpoint missing.' }; }
     res.end(JSON.stringify(result));
@@ -115,6 +121,74 @@ test('booth prevents concurrent starts, duplicate tracks, and dispatch after a d
   rejectAction = 'plan';
   await assert.rejects(adapter.run({ action: 'start' }), { status: 409 });
   assert.deepEqual(calls.map(call => call[1].action), ['plan']);
+});
+
+test('all saved cadence modes route through measured phrase starts', async () => {
+  for (const mode of ['measured','test-30','test-60']) {
+    session.mixCadence = mode;
+    calls = [];
+    await adapter.run({ action: 'start' });
+    assert.deepEqual(requests(), [
+      ['/api/set-session', { action: 'plan', ids: ids.slice(0, 2), useMixCadence: true, excerptBars: 0,
+        maxTempoShift: 8, mixStyle: 'phrase', quickBlendSeconds: null }],
+      ['/api/set-session', { action: 'start', prepareWhilePlaying: true, rollingQueue: true }],
+    ]);
+  }
+});
+
+test('starting an unchanged ready plan keeps its applied measured cues and cadence', async () => {
+  Object.assign(session, { mixStyle: 'phrase', mixCadence: 'test-60', entryCadence: [30],
+    executionPlan: { id: 'applied-plan', applied: true } });
+  const chosen = ids.slice(0, 2);
+  await adapter.run({ action: 'start' });
+  const [[endpoint, { startRequestId, ...guarded }]] = requests();
+  assert.equal(endpoint, '/api/set-session');
+  assert.match(startRequestId, /^[a-f0-9]{32}$/);
+  assert.deepEqual(guarded, { action: 'start', rollingQueue: true,
+    expected: { sessionId: 'fixture', planId: 'applied-plan', trackIds: chosen } });
+  assert.equal(calls.length, 1);
+
+  calls = [];
+  rejectAction = 'start';
+  await assert.rejects(adapter.run({ action: 'start', ids: chosen }), { status: 409 });
+  assert.deepEqual(calls.map(([, body])=>body.action), ['start']);
+  assert.match(calls[0][1].startRequestId, /^[a-f0-9]{32}$/);
+
+  calls = [];
+  rejectAction = null;
+  await adapter.run({ action: 'start', ids: [...chosen].reverse() });
+  assert.deepEqual(calls.map(([, body])=>body.action), ['plan','start']);
+  assert.equal(calls[0][1].useMixCadence, true);
+
+  calls = [];
+  await adapter.run({ action: 'start', seconds: 20 });
+  assert.deepEqual(calls.map(([, body])=>body.action), ['plan','start']);
+  assert.equal(calls[0][1].mixStyle, 'quick');
+});
+
+test('booth saves the next cadence without mutating the active set', async () => {
+  Object.assign(session, { active: true, phase: 'playing', startedAt: 1, mixStyle: 'phrase', mixCadence: 'test-30', entryCadence: [30] });
+  agent.settings = { capabilities: ['mixCadence'], mixCadence: 'test-30', expected: { sessionId: 'fixture', revision: 4 } };
+  const changed = await adapter.run({ action: 'mix-cadence', mode: 'test-60', previous: 'test-30' });
+  assert.equal(changed.mixCadence, 'test-60');
+  assert.deepEqual(changed.activeEntryCadence, [30]);
+  assert.match(changed.mixCadenceMessage, /next set/);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], '/api/dj-agent');
+  assert.deepEqual(calls[0][1].change, { kind: 'mixCadence', value: 'test-60' });
+  assert.equal(calls[0][2], token);
+  await assert.rejects(adapter.run({ action: 'mix-cadence', mode: 'measured', previous: 'test-30' }), { status: 409 });
+  assert.equal(calls.length, 1);
+  assert.equal((await adapter.getState()).state.mixCadence, 'test-60');
+});
+
+test('an unchanged stopped measured plan is held without discarding its cues', async () => {
+  const executionPlan = { id: 'applied-plan', applied: true };
+  Object.assign(session, { phase: 'stopped', mixStyle: 'phrase', mixCadence: 'test-60', entryCadence: [30], executionPlan });
+  await assert.rejects(adapter.run({ action: 'start' }), { status: 409, message: /Reapply the saved mix plan.*New set/ });
+  assert.deepEqual(calls, []);
+  assert.equal(session.executionPlan, executionPlan);
+  assert.deepEqual(session.entryCadence, [30]);
 });
 
 test('a long active set uses the compact queue for polling and native action context', async () => {
