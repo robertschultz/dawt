@@ -128,7 +128,7 @@ function publicPlaylist(value){
     !PLAYLIST_STATUSES.includes(value.status))return null;
   const count=Number.isSafeInteger(value.count)&&value.count>=0?value.count:0;
   const position=Number.isSafeInteger(value.position)&&value.position>0&&value.position<=count?value.position:0;
-  return {id:value.id,name:activityText(value.name,150),status:value.status,count,position,
+  return {id:value.id,name:activityText(value.name,150),status:value.status,count,position,ownsQueue:value.ownsQueue===true,
     message:activityText(value.message,240)};
 }
 function queueExpectation(session){

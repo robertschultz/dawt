@@ -100,7 +100,7 @@ test('saved playlists load and play through two exact Engine requests', async ()
   const loaded=await adapter.run({action:'playlist-load',path:' '+path+' ',
     expected:{sessionId:'fixture',startedAt:null,planId:null,queueTotal:2}});
   assert.deepEqual(loaded.playlist,{id:'playlist-fixture',name:'Winter Test',status:'ready',count:34,
-    position:0,message:'Playlist is ready.'});
+    position:0,ownsQueue:false,message:'Playlist is ready.'});
   await adapter.run({action:'playlist-start',expected:{sessionId:'fixture',playlistId:'playlist-fixture'}});
   assert.deepEqual(requests(),[
     ['/api/set-session',{action:'playlist-load',path,
