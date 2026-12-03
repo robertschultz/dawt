@@ -61,8 +61,17 @@ const stage = by('stage');
 const studio = by('studio');
 const boothPanel = by('booth-panel');
 const activityPanel = by('dj-activity');
-const cameraControls = bindStageCameraControls(stage,()=>!boothPanel.open&&!activityPanel.matches(':popover-open')&&
-  !chatPanel.matches(':popover-open')&&!document.fullscreenElement);
+const stagePanels = [boothPanel, activityPanel, chatPanel, by('camera-panel')];
+const panelsOpen = () => stagePanels.some(panel=>panel.matches(':popover-open'));
+for (const panel of stagePanels) {
+  const trigger = studio.querySelector(`button[popovertarget="${panel.id}"]:not([popovertargetaction])`);
+  panel.addEventListener('toggle',event=>{
+    // An action that disables its focused button can leave focus on the page when the panel closes.
+    if(event.newState==='closed'&&document.activeElement===document.body&&!panelsOpen())
+      trigger.focus({preventScroll:true});
+  });
+}
+const cameraControls = bindStageCameraControls(stage,()=>!panelsOpen()&&!document.fullscreenElement);
 const activityStatus = by('activity-status');
 const activityDetail = by('activity-detail');
 const activityHistoryList = by('activity-history-list');
@@ -214,9 +223,6 @@ venue.addEventListener('change',()=>{
   resetSceneCycle();
   try { localStorage.setItem('dot.venue',venue.value); } catch {}
 });
-by('booth-controls').addEventListener('click',()=>boothPanel.showModal());
-by('close-booth').addEventListener('click',()=>boothPanel.close());
-boothPanel.addEventListener('click',event=>{if(event.target===boothPanel)boothPanel.close();});
 function upcomingRecords() {
   const order=nativeState?.order || [];
   return nativeState?.active ? order.slice(Math.max(0,(nativeState.index??-1)+1)) : order;
@@ -567,8 +573,7 @@ function renderActivityHistory() {
 
 function sceneCycleBlocked(frame) {
   return document.hidden||frame.mixing||(frame.playing&&frame.transitionIn!==null&&frame.transitionIn<7)||
-    boothPanel.open||chatPanel.matches(':popover-open')||activityPanel.matches(':popover-open')||
-    by('camera-panel').matches(':popover-open');
+    panelsOpen();
 }
 
 function cycleScene(clock,frame) {

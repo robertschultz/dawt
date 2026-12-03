@@ -13,30 +13,32 @@
       <div class="stage-top">
         <span id="stream-state" role="status">Loading the 3D stage</span>
         <nav class="stage-actions" aria-label="Stage controls">
-          <div class="stage-contact" role="group" aria-label="Chat and voice">
-            <button id="dawt-chat-toggle" type="button" title="Chat with DAWT" aria-label="Chat with DAWT" aria-haspopup="dialog" popovertarget="dawt-chat">
+          <div class="stage-tool-group" role="group" aria-label="Conversation">
+            <button id="dawt-chat-toggle" class="stage-labeled-action" type="button" title="Chat with DAWT" aria-label="Chat with DAWT" aria-haspopup="dialog" popovertarget="dawt-chat">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 18H6l-3 3V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8Z"/><path d="M8 9h8m-8 4h5"/></svg>
-              <span class="stage-chat-label">Chat</span>
+              <span class="stage-action-label">Chat</span>
             </button>
-            <button id="talk-to-dot" type="button" title="Talk to Dot" aria-label="Talk to Dot" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11v1a6.5 6.5 0 0 0 13 0v-1M12 18.5v3m-3 0h6"/></svg></button>
+            <button id="talk-to-dot" class="stage-labeled-action" type="button" title="Talk to Dot" aria-label="Talk to Dot" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11v1a6.5 6.5 0 0 0 13 0v-1M12 18.5v3m-3 0h6"/></svg><span class="stage-action-label">Talk</span></button>
             <button id="talk-mute" type="button" title="Mute microphone" aria-label="Mute microphone" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a6 6 0 0 0 12 0M11 18v3m-3 0h6"/><path class="mic-minus" d="M17 7h5"/><path class="mic-slash" d="m3 3 18 18"/></svg></button>
           </div>
-          <div class="stage-utilities">
-            <div class="stage-tool-group" role="group" aria-label="Music and booth">
-              <button id="stream-sound" type="button" title="Hear music" aria-label="Hear music" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4"/><path class="sound-waves" d="M16 9a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/><path class="sound-muted" d="m17 10 4 4m0-4-4 4"/></svg></button>
-              <button id="activity-toggle" type="button" title="Live DJ activity" aria-label="Live DJ activity" aria-haspopup="dialog" popovertarget="dj-activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg></button>
-              <button id="booth-controls" type="button" title="Booth controls" aria-label="Booth controls" aria-haspopup="dialog" aria-controls="booth-panel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4"/></svg></button>
-            </div>
-            <div class="stage-tool-group" role="group" aria-label="Stage view">
-              <button id="camera-views" type="button" title="Camera views" aria-label="Camera views" aria-controls="camera-panel" popovertarget="camera-panel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4m0 8v4h-4m-8 0H4v-4"/><circle cx="12" cy="12" r="3"/></svg></button>
-              <button id="expand" type="button" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="expand-shape" d="M9 4H4v5m11-5h5v5m0 6v5h-5m-6 0H4v-5"/><path class="contract-shape" d="M4 9h5V4m11 5h-5V4m5 11h-5v5m-11-5h5v5"/></svg></button>
-            </div>
+          <div class="stage-tool-group" role="group" aria-label="Booth">
+            <button id="stream-sound" type="button" title="Hear music" aria-label="Hear music" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4"/><path class="sound-waves" d="M16 9a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/><path class="sound-muted" d="m17 10 4 4m0-4-4 4"/></svg></button>
+            <button id="activity-toggle" type="button" title="Live DJ activity" aria-label="Live DJ activity" aria-haspopup="dialog" popovertarget="dj-activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg></button>
+            <button id="booth-controls" class="stage-labeled-action" type="button" title="Booth controls" aria-label="Booth controls" aria-haspopup="dialog" popovertarget="booth-panel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4"/></svg><span class="stage-action-label">Booth</span></button>
+          </div>
+          <div class="stage-tool-group" role="group" aria-label="Presentation">
+            <button id="camera-views" class="stage-labeled-action" type="button" title="Camera views" aria-label="Camera views" aria-haspopup="dialog" popovertarget="camera-panel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 10l5-3v10l-5-3"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg><span class="stage-action-label">View</span></button>
+            <button id="expand" type="button" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="expand-shape" d="M9 4H4v5m11-5h5v5m0 6v5h-5m-6 0H4v-5"/><path class="contract-shape" d="M4 9h5V4m11 5h-5V4m5 11h-5v5m-11-5h5v5"/></svg></button>
           </div>
         </nav>
       </div>
-      <section id="camera-panel" class="camera-panel" popover aria-label="Camera views">
+      <section id="camera-panel" class="stage-panel camera-panel" popover role="dialog" aria-labelledby="camera-heading">
+        <header class="panel-heading">
+          <h2 id="camera-heading">Camera</h2>
+          <button class="close-booth" type="button" aria-label="Close camera views" autofocus popovertarget="camera-panel" popovertargetaction="hide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg></button>
+        </header>
         <fieldset class="camera-modes">
-          <legend>Camera</legend>
+          <legend class="visually-hidden">Camera view</legend>
           <label><input type="radio" name="stage-camera" value="wide" checked><span>Wide<small>Full stage, steady frame</small></span></label>
           <label><input type="radio" name="stage-camera" value="cinematic"><span>Cinematic<small>Slow sweep around the booth</small></span></label>
           <label><input type="radio" name="stage-camera" value="director"><span>Show Director<small>Musical phrases and handoff close-ups</small></span></label>
@@ -50,8 +52,8 @@
           <input id="sleeve-show-toggle" type="checkbox">
         </label>
       </section>
-      <section id="dawt-chat" class="dawt-chat" popover role="dialog" aria-labelledby="dawt-chat-heading">
-        <header class="chat-heading">
+      <section id="dawt-chat" class="stage-panel dawt-chat" popover role="dialog" aria-labelledby="dawt-chat-heading">
+        <header class="panel-heading">
           <h2 id="dawt-chat-heading">Chat with DAWT</h2>
           <button id="dawt-chat-close" class="close-booth" type="button" aria-label="Close chat" popovertarget="dawt-chat" popovertargetaction="hide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg></button>
         </header>
@@ -64,12 +66,11 @@
             <textarea id="dawt-chat-input" aria-label="Message to DAWT" rows="2" maxlength="1600" placeholder="Play some warm house" required autofocus></textarea>
             <button id="dawt-chat-send" type="submit" disabled>Send <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
           </div>
-          <p class="chat-hint">Messages can use the DJ planner and change playback.</p>
           <p id="dawt-chat-status" class="chat-status" role="status" hidden></p>
         </form>
       </section>
-      <section id="dj-activity" class="activity-panel" popover role="dialog" aria-labelledby="activity-heading">
-        <header class="chat-heading">
+      <section id="dj-activity" class="stage-panel activity-panel" popover role="dialog" aria-labelledby="activity-heading">
+        <header class="panel-heading">
           <h2 id="activity-heading">DJ Activity</h2>
           <button class="close-booth" type="button" aria-label="Close DJ activity" popovertarget="dj-activity" popovertargetaction="hide" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg></button>
         </header>
@@ -125,43 +126,28 @@
         </div>
       </div>
     </section>
-  <dialog id="booth-panel" class="booth-panel" aria-labelledby="booth-panel-title">
-    <header class="panel-top"><h1 id="booth-panel-title">Booth controls</h1>
-      <button id="close-booth" class="close-booth" type="button" title="Close booth controls" aria-label="Close booth controls" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg></button>
+  <section id="booth-panel" class="stage-panel booth-panel" popover role="dialog" aria-labelledby="booth-panel-title">
+    <header class="panel-heading"><h2 id="booth-panel-title">Booth</h2>
+      <button id="close-booth" class="close-booth" type="button" title="Close booth controls" aria-label="Close booth controls" popovertarget="booth-panel" popovertargetaction="hide" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg></button>
     </header>
     <div class="panel-content">
       <section class="playback" aria-label="Playback controls">
-      <div class="title"><h2>Playback</h2><p id="message" role="status">Connecting to Hyphy Engine</p></div>
-      <span class="source">Hyphy Engine <output id="bpm">—</output></span>
-      <div class="actions">
-        <button id="transport" type="button" disabled>Start set</button>
-        <button id="mix" type="button" disabled>Mix now</button>
-        <button id="native-listen" type="button" aria-pressed="false">Hear music</button>
-      </div>
-      <div class="settings">
-        <label>Mix cadence <select id="set-pacing" aria-describedby="mix-cadence-help" disabled>
-          <option value="measured">Measured mix</option>
-          <option value="test-30">30-second test</option>
-          <option value="test-60">60-second test</option>
-        </select></label>
-        <p id="mix-cadence-help" class="setting-help">Applies to the next set. Measured mixes follow musical cues. Tests aim for the selected time between entries using verified cues.</p>
-        <label>Scene <select id="venue">
-          <option value="0">Warehouse</option>
-        </select></label>
-        <label>Cycle scenes<input id="cycle-scenes" type="checkbox"></label>
-        <label>Now playing in wide view<input id="native-hud" type="checkbox" checked></label>
-        <label>Show record crates<input id="show-crates" type="checkbox" checked></label>
-        <label>Show table<input id="show-table" type="checkbox" checked></label>
-        <label id="virtualdj-ideas-option" hidden>Suggest tracks with VirtualDJ Ideas<input id="virtualdj-ideas" type="checkbox" disabled></label>
-        <label>Headphones<input id="headphones" type="checkbox" checked></label>
-        <label>Dot facial expressions<input id="dot-expressions" type="checkbox"></label>
-        <fieldset class="performers">
-          <legend>Lineup</legend>
-          <label>Dot<input id="lineup-dot" type="checkbox" checked></label>
-          <label hidden>Bear<input id="lineup-bear" type="checkbox" disabled></label>
-          <label hidden>Fox<input id="lineup-fox" type="checkbox" disabled></label>
-        </fieldset>
-      </div>
+        <div class="title"><h2>Playback</h2><p id="message" role="status">Connecting to Hyphy Engine</p></div>
+        <span class="source">Hyphy Engine <output id="bpm">—</output></span>
+        <div class="actions">
+          <button id="transport" type="button" disabled>Start set</button>
+          <button id="mix" type="button" disabled>Mix now</button>
+          <button id="native-listen" type="button" aria-pressed="false">Hear music</button>
+        </div>
+        <div class="settings">
+          <label>Mix cadence <select id="set-pacing" aria-describedby="mix-cadence-help" disabled>
+            <option value="measured">Measured mix</option>
+            <option value="test-30">30-second test</option>
+            <option value="test-60">60-second test</option>
+          </select></label>
+          <p id="mix-cadence-help" class="setting-help">Applies to the next set. Measured mixes follow musical cues. Tests aim for the selected time between entries using verified cues.</p>
+          <label id="virtualdj-ideas-option" hidden>Suggest tracks with VirtualDJ Ideas<input id="virtualdj-ideas" type="checkbox" disabled></label>
+        </div>
       </section>
       <section id="playlist-panel" class="playlist-panel" aria-labelledby="playlist-title" hidden>
         <h2 id="playlist-title">Playlist</h2>
@@ -187,17 +173,37 @@
         <ol id="queue-list"></ol>
         <p id="queue-empty">Queue records from the crate.</p>
       </section>
-  <section class="library">
-    <header><h2>Record crate</h2></header>
-    <form id="native-search" class="crate-search">
-      <label for="catalog-query">Search the selected VirtualDJ crate</label>
-      <div><input id="catalog-query" type="search" maxlength="120" placeholder="Track or artist" required>
-      <button type="submit">Search</button><button id="fresh-set" type="button" title="Clear the stopped set">New set</button></div>
-    </form>
-    <div id="tracks"></div>
-  </section>
+      <section class="appearance" aria-labelledby="appearance-title">
+        <h2 id="appearance-title">Appearance</h2>
+        <div class="settings">
+          <label>Scene <select id="venue">
+            <option value="0">Warehouse</option>
+          </select></label>
+          <label>Cycle scenes<input id="cycle-scenes" type="checkbox"></label>
+          <label>Now playing in wide view<input id="native-hud" type="checkbox" checked></label>
+          <label>Show record crates<input id="show-crates" type="checkbox" checked></label>
+          <label>Show table<input id="show-table" type="checkbox" checked></label>
+          <label>Headphones<input id="headphones" type="checkbox" checked></label>
+          <label>Dot facial expressions<input id="dot-expressions" type="checkbox"></label>
+          <fieldset class="performers">
+            <legend>Lineup</legend>
+            <label>Dot<input id="lineup-dot" type="checkbox" checked></label>
+            <label hidden>Bear<input id="lineup-bear" type="checkbox" disabled></label>
+            <label hidden>Fox<input id="lineup-fox" type="checkbox" disabled></label>
+          </fieldset>
+        </div>
+      </section>
+      <section class="library">
+        <header><h2>Record crate</h2></header>
+        <form id="native-search" class="crate-search">
+          <label for="catalog-query">Search the selected VirtualDJ crate</label>
+          <div><input id="catalog-query" type="search" maxlength="120" placeholder="Track or artist" required>
+          <button type="submit">Search</button><button id="fresh-set" type="button" title="Clear the stopped set">New set</button></div>
+        </form>
+        <div id="tracks"></div>
+      </section>
     </div>
-  </dialog>
+  </section>
 </main>
 <script src="/dj.js" defer></script>
 </body>
