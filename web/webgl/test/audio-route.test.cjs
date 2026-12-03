@@ -376,6 +376,84 @@ test('meter windows never claim or release an existing browser route',()=>{
   assert.equal(probes.length,1);
 });
 
+test('browser permit renewals preserve a same-source status witness without extending it',()=>{
+  const {rows,window,connect,ack,now,renew,status,probes,relay,pcm}=meterFixture();
+  const owner=connect();
+  window(0);
+  now(49);
+  ack(probes[0]);
+  window(50);
+  assert.equal(rows.at(-1).route,'unknown');
+
+  now(99);
+  renew();
+  status('browser');
+  for(let start=100;start<=300;start+=50)window(start);
+  for(let n=0;n<10;n++){
+    now(350+n*5);
+    if(n===4)ack(probes[1]);
+    pcm(1,4444,{frames:240});
+  }
+  assert.equal(rows.at(-1).route,'browser');
+  window(400);
+  assert.equal(rows.at(-1).route,'browser');
+  assert.equal(rows.at(-1).firstRouteReadbackMonotonicMs,99);
+  assert.equal(rows.at(-1).routeReadbackMonotonicMs,99);
+
+  for(let start=450;start<=700;start+=50)window(start);
+  now(746);
+  ack(probes[2]);
+  for(let start=750;start<=950;start+=50)window(start);
+  assert.equal(rows.at(-1).routeReadbackMonotonicMs,99);
+  window(1000);
+  assert.equal(rows.at(-1).route,'unknown');
+  assert.equal(relay.status().browserReady,true);
+  assert.deepEqual(owner.tags(),['CWR2','CWR2','CWR2']);
+
+  now(1049);
+  renew();
+  status('browser');
+  window(1050);
+  assert.equal(rows.at(-1).route,'browser');
+  assert.equal(rows.at(-1).routeReadbackMonotonicMs,1049);
+  now(1099);
+  renew();
+  status('device');
+  window(1100);
+  assert.equal(rows.at(-1).route,'unknown');
+  assert.equal(relay.status().physicalRoute,'device');
+  assert.equal(relay.status().browserReady,false);
+  assert.equal(owner.tags().at(-1),'CWR0');
+});
+
+test('browser route evidence cannot follow a permit onto a replacement capture',()=>{
+  const {rows,window,connect,ack,now,renew,status,probes}=meterFixture();
+  connect();
+  window(0);
+  now(49);
+  ack(probes[0]);
+  now(99);
+  renew();
+  status('browser');
+  window(100);
+  assert.equal(rows.at(-1).route,'browser');
+
+  window(150,{port:4555});
+  assert.equal(rows.at(-1).route,'unknown');
+  assert.notEqual(rows.at(-1).captureRevision,rows.at(-2).captureRevision);
+  now(199);
+  renew();
+  status('browser',1,4444);
+  window(200,{port:4555});
+  assert.equal(rows.at(-1).route,'unknown');
+  now(249);
+  renew();
+  status('browser',1,4555);
+  window(250,{port:4555});
+  assert.equal(rows.at(-1).route,'browser');
+  assert.equal(rows.at(-1).routeReadbackMonotonicMs,249);
+});
+
 test('contiguous sequences do not hide a receipt gap under a still-fresh device witness',()=>{
   const {rows,window,pcm,now,renew,status}=meterFixture();
   window(0);
