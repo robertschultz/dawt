@@ -224,7 +224,7 @@ function upcomingRecords() {
 function renderQueue(){
   const upcoming=upcomingRecords();
   const total=nativeState?.queueTotal??upcoming.length;
-  const editable=!nativeState?.playlist?.ownsQueue&&!nativeState?.active&&!follow?.program?.playing&&!busy&&
+  const editable=!nativeState?.playlistOwnsQueue&&!nativeState?.active&&!follow?.program?.playing&&!busy&&
     upcoming.length>1&&total===upcoming.length;
   const key=JSON.stringify([editable,total,upcoming.map(track=>[track.id,track.title])]);
   if(key===queueRenderKey)return;
@@ -376,7 +376,7 @@ function renderLibrary() {
     const queued=nativeState?.queuedIds?.includes(track.id)||nativeState?.order?.some(record=>record.id===track.id);
     add.textContent=queued?'Queued':'Queue';
     add.setAttribute('aria-label', [`${queued?'Queued':'Queue'} ${track.title}`,track.details].filter(Boolean).join(', '));
-    add.disabled=busy||nativeState?.playlist?.ownsQueue===true||queued||!/^virtualdj:[a-f0-9]{64}$/.test(track.id||'');
+    add.disabled=busy||nativeState?.playlistOwnsQueue===true||queued||!/^virtualdj:[a-f0-9]{64}$/.test(track.id||'');
     add.addEventListener('click',()=>void nativeAction({action:'queue',id:track.id},'cue'));
     row.append(copy,bpm,add);
     list.appendChild(row);
@@ -390,7 +390,7 @@ function updateButtons() {
   const livePlay=Boolean(follow?.program?.playing);
   const running=livePlay||Boolean(nativeState?.active&&!['discovering','catalog-ready'].includes(nativeState.phase));
   const size=nativeState?.queueTotal??nativeState?.order?.length??0;
-  transport.disabled=busy||(!running&&(!nativeState?.connected||size<2||size>12||nativeState?.playlist?.ownsQueue===true));
+  transport.disabled=busy||(!running&&(!nativeState?.connected||size<2||size>12||nativeState?.playlistOwnsQueue===true));
   transport.title=!running&&size>12?'Use New set to start a fresh queue.':'';
   freshSet.disabled=!nativeState||busy||livePlay||nativeState.active;
   transport.textContent=running?'Stop set':'Start set';
@@ -461,7 +461,7 @@ async function pollNative() {
         artworkUrl:track.artworkUrl||existing?.artworkUrl});
     }
     liveLibrary=[...crate.values()];
-    const key=JSON.stringify([liveLibrary.map(t=>[t.id,t.title,t.artist,t.bpm,t.duration,t.remix,t.album,t.engineChecked]),nativeState.order.map(t=>t.id),nativeState.queuedIds,nativeState.active,nativeState.connected,nativeState.playlist?.ownsQueue,current?.current]);
+    const key=JSON.stringify([liveLibrary.map(t=>[t.id,t.title,t.artist,t.bpm,t.duration,t.remix,t.album,t.engineChecked]),nativeState.order.map(t=>t.id),nativeState.queuedIds,nativeState.active,nativeState.connected,nativeState.playlistOwnsQueue,current?.current]);
     if(key!==nativeKey){nativeKey=key;renderLibrary();}
     if(!busy&&!nativeError){
       const searching=['queued','searching','reading','done','error'].includes(nativeState.search?.status) &&

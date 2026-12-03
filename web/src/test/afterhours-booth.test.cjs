@@ -101,6 +101,7 @@ test('saved playlists load and play through two exact Engine requests', async ()
     expected:{sessionId:'fixture',startedAt:null,planId:null,queueTotal:2}});
   assert.deepEqual(loaded.playlist,{id:'playlist-fixture',name:'Winter Test',status:'ready',count:34,
     position:0,ownsQueue:false,message:'Playlist is ready.'});
+  assert.equal(loaded.playlistOwnsQueue,false);
   await adapter.run({action:'playlist-start',expected:{sessionId:'fixture',playlistId:'playlist-fixture'}});
   assert.deepEqual(requests(),[
     ['/api/set-session',{action:'playlist-load',path,
@@ -108,6 +109,15 @@ test('saved playlists load and play through two exact Engine requests', async ()
     ['/api/set-session',{action:'playlist-start',expected:{sessionId:'fixture',playlistId:'playlist-fixture'}}],
   ]);
   assert.ok(calls.every(call=>call[2]===token));
+});
+
+test('a separate playlist preview cannot unlock the previous fixed set', async () => {
+  session.playlistAvailable=true;
+  session.playlistOwnsQueue=true;
+  session.playlist={id:'new-preview',name:'Another playlist',status:'ready',count:34,position:0,ownsQueue:false};
+  const {state}=await adapter.getState();
+  assert.equal(state.playlist.ownsQueue,false);
+  assert.equal(state.playlistOwnsQueue,true);
 });
 
 test('saved playlist controls issue no mutation for a stale selection, an active set, or an old Engine', async () => {

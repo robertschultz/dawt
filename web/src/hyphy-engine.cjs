@@ -160,6 +160,7 @@ function publicState(session){
       ? (session.entryCadence||[]) : null,
     virtualDJIdeas:session.virtualDJIdeasAvailable===true ? {enabled:session.useVirtualDJIdeas===true} : null,
     playlistAvailable:session.playlistAvailable===true,
+    playlistOwnsQueue:session.playlistOwnsQueue===true||session.playlist?.ownsQueue===true,
     playlist:session.playlistAvailable===true?publicPlaylist(session.playlist):null,
     handoff:session.phase==='mixing'&&trackId(session.activeHandoff?.from)&&trackId(session.activeHandoff?.to)
       ? {from:session.activeHandoff.from,to:session.activeHandoff.to} : null,
