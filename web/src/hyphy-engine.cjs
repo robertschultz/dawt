@@ -107,6 +107,7 @@ function stopActivity(receipt){
 }
 function publicScan(scan){
   return scan&&{status:activityText(scan.status,30),message:activityText(scan.message),
+    ...(typeof scan.openingNonce==='string'&&/^[a-f0-9]{32}$/.test(scan.openingNonce)?{opening:true}:{}),
     term:activityText(scan.term||scan.query,120),updated:scan.updated,
     examined:scan.examined,added:scan.added,termExamined:scan.termExamined,termAdded:scan.termAdded,
     latest:scan.latest&&{title:activityText(scan.latest.title,120),artist:activityText(scan.latest.artist,100)}};
@@ -143,6 +144,9 @@ function queueExpectation(session){
 }
 function publicState(session){
   const block=playbackBlock(session);
+  const startup=session.startup;
+  const heldOpening=block&&session.phase==='takeover'&&startup?.status==='playback-held'&&
+    trackId(startup.openingId)&&session.order?.[0]?.id===startup.openingId&&Number.isFinite(startup.requestedAt);
   const rolling=session.rollingQueue;
   const control=session.copilot;
   const pendingCurator=session.active&&session.phase==='playing'&&session.resumeBlocked!==true&&
@@ -184,7 +188,8 @@ function publicState(session){
     dig:block?null:publicScan(session.crateDig),
     events:(block?[]:(session.events||[]).slice(-14)).map(row=>({at:row.at,kind:activityText(row.kind,30),text:activityText(row.text)})),
     analysis:block?null:session.backgroundAnalysis&&{status:session.backgroundAnalysis.status,message:session.backgroundAnalysis.message},
-    startup:session.startup&&{status:session.startup.status},
+    startup:startup&&{status:startup.status,
+      ...(heldOpening?{openingId:startup.openingId,requestedAt:startup.requestedAt}:{})},
     rolling:verifiedExit?{status:'held',reason:'verified-exit',currentId:session.order?.[index]?.id||null,
       ...(holdDetail?{detail:holdDetail}:{})}:
       session.active&&rolling&&{status:rolling.status,...(pendingCurator?{reason:'curator-pending'}:{})},

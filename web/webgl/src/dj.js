@@ -8,7 +8,7 @@ import { createNowRecord } from '../../src/now-record.js';
 import { createVirtualDJOutput } from './virtualdj-audio.js';
 import { createTalkMix } from '../../src/talk-mix.js';
 import { displayTrackTitle } from './display-track-title.mjs';
-import { upNext } from './up-next.mjs';
+import { nowPlayingMode, upNext } from './up-next.mjs';
 import { PROGRAM_MAX_AGE_MS, programSample, programTransport } from '../../src/program-clock.mjs';
 import { installVenueOptions } from './venue-catalog.mjs';
 import { bindStageCameraControls } from './stage-camera-controls.mjs';
@@ -633,12 +633,15 @@ function tick() {
   stage.dataset.renderedStage=JSON.stringify(scene);
   stage.dataset.music=JSON.stringify({source:'native',...payload,gesture,gestureId,musicGain:nativeOutput.audio.volume,
     audio:hearStream&&usingNativeOutput?nativeOutput.diagnostics():null});
-  const recordKey=frame.recordFinished?'':frame.currentRecord;
+  const nowPlaying=by('now-playing');
+  const nowMode=nowPlayingMode({next:nextDisplay,hasTitle:Boolean(frame.trackTitle),finished:frame.recordFinished,
+    recordingPlaying:frame.recordingPlaying,boothCam:camera.boothCam,hudEnabled:camera.cinematic||by('native-hud').checked});
+  setHidden(nowPlaying,nowMode==='hidden');
+  if(nowPlaying.dataset.mode!==nowMode)nowPlaying.dataset.mode=nowMode;
+  const recordKey=frame.recordFinished||nowMode==='status'?'':frame.currentRecord;
   const recordMotion=frame.recordFinished||frame.transportPaused?false:frame.recordingPlaying||null;
   recordDisplay.warm(next?.artworkPath||next?.artworkUrl);
   recordDisplay.present(recordKey,recordKey?frame.artworkUrl:'',recordMotion,frame.artworkFallback);
-  setHidden(by('now-playing'),camera.boothCam||!frame.trackTitle||
-    !(camera.cinematic||by('native-hud').checked)||frame.recordFinished);
   const trackDisplay=[frame.trackTitle,frame.trackArtist,frame.trackPaused].join('\u001f');
   if(trackDisplay!==trackKey){
     trackKey=trackDisplay;
@@ -658,6 +661,7 @@ function tick() {
   setText(by('now-time'),[frame.trackElapsed,frame.trackDuration].map(value=>value===null?'—':clockText(value)).join(' / '));
   const nextLine=by('now-next');
   setHidden(nextLine,!nextDisplay.visible);
+  setHidden(by('now-next-label'),nowMode==='status'||['held','finding-opening','loading-opening'].includes(nextDisplay.state));
   if(nextLine.dataset.state!==nextDisplay.state)nextLine.dataset.state=nextDisplay.state;
   if(nextLine.dataset.recordingId!==nextDisplay.recordingId)nextLine.dataset.recordingId=nextDisplay.recordingId;
   setText(by('now-next-track'),nextDisplay.label);
