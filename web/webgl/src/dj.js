@@ -12,6 +12,8 @@ import { upNext } from './up-next.mjs';
 import { PROGRAM_MAX_AGE_MS, programSample, programTransport } from '../../src/program-clock.mjs';
 import { installVenueOptions } from './venue-catalog.mjs';
 import { bindStageCameraControls } from './stage-camera-controls.mjs';
+import { performersOnStage } from './party-camera.mjs';
+import { createSceneCycle } from './scene-cycle.mjs';
 const clamp = (value,min,max) => Math.max(min,Math.min(value,max));
 function clockText(seconds) {
   const whole=Math.floor(seconds);
@@ -70,6 +72,12 @@ const expand = by('expand');
 const transport = by('transport');
 const mix = by('mix');
 const freshSet=by('fresh-set');
+const playlistPanel=by('playlist-panel');
+const playlistPath=by('playlist-path');
+const playlistLoad=by('playlist-load-button');
+const playlistStart=by('playlist-start');
+const playlistSelection=by('playlist-selection');
+const playlistStatus=by('playlist-status');
 const pacing=by('set-pacing');
 const cadenceHelp=by('mix-cadence-help');
 const cadenceDescription=cadenceHelp.textContent;
@@ -78,6 +86,7 @@ const status = by('stream-state');
 let liveLibrary = [];
 let nativeState = null;
 let nativeError = '';
+let playlistActionError='';
 let nativeErrorAt = -Infinity;
 let nativeKey = '';
 let soundPreference=null;
@@ -99,28 +108,47 @@ const virtualDJIdeas = by('virtualdj-ideas');
 const venue = by('venue');
 installVenueOptions(venue);
 const venueNames = new Map(Array.from(venue.options,option=>[Number(option.value),option.textContent]));
+const sceneOptions=by('cycle-scenes');
+const sceneCycle=createSceneCycle(Array.from(venue.options,option=>option.value));
+const reduceSceneMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let sceneFadeTimer=null;
 const headphones = by('headphones');
-const lineup = ['lineup-dot'].map(by);
-const lineupMask = () => lineup.reduce((mask,button,index)=>mask|(button.checked?1<<index:0),0);
+const expressions = by('dot-expressions');
+const lineup = performersOnStage.map(slug=>by('lineup-'+slug));
+let availableLineup=1, savedLineup=1;
+const lineupMask = () => lineup.reduce((mask,button,index)=>mask|(button.checked&&!button.disabled?1<<index:0),0);
 try {
   const saved = localStorage.getItem('dot.lineup');
-  if (/^(?:[0-9]|1[0-5])$/.test(saved ?? '')) {
-    const mask = Number(saved) & 1;
-    const visible = mask || (Number(saved) ? 1 : 0);
-    lineup.forEach((button,index)=>{ button.checked=Boolean(visible & (1<<index)); });
-    if (visible !== Number(saved)) localStorage.setItem('dot.lineup',String(visible));
-  }
+  if (/^(?:[0-9]|1[0-5])$/.test(saved ?? ''))savedLineup=Number(saved);
 } catch {}
+lineup[0].checked=Boolean(savedLineup);
 for (const button of lineup) button.addEventListener('change',()=>{
-  try { localStorage.setItem('dot.lineup',String(lineupMask())); } catch {}
+  savedLineup=(savedLineup&~availableLineup)|lineupMask();
+  try { localStorage.setItem('dot.lineup',String(savedLineup)); } catch {}
 });
 try { crateVisibility.checked=localStorage.getItem('dot.showCrates')!=='false'; } catch {}
 try { tableVisibility.checked=localStorage.getItem('dot.showTable')!=='false'; } catch {}
 try { headphones.checked=localStorage.getItem('dot.headphones')!=='false'; } catch {}
+try { expressions.checked=localStorage.getItem('dot.expressions')==='true'; } catch {}
 try {
   const saved=localStorage.getItem('dot.venue');
   if([...venue.options].some(option=>option.value===saved))venue.value=saved;
+  sceneOptions.checked=localStorage.getItem('dot.cycleScenes')==='true';
 } catch {}
+function resetSceneCycle(){
+  if(sceneFadeTimer!==null){
+    clearTimeout(sceneFadeTimer);
+    sceneFadeTimer=null;
+    delete stage.dataset.sceneFade;
+  }
+  sceneCycle.schedule(performance.now(),sceneOptions.checked&&!document.hidden);
+}
+sceneOptions.addEventListener('change',()=>{
+  try {localStorage.setItem('dot.cycleScenes',String(sceneOptions.checked));} catch {}
+  resetSceneCycle();
+});
+document.addEventListener('visibilitychange',resetSceneCycle);
+resetSceneCycle();
 let queueRenderKey = '';
 let busy = false;
 let mutationRevision = 0;
@@ -134,6 +162,18 @@ let nextPollAt = 0;
 
 
 const world=createWebGLStage(by('world'),status);
+void fetch('/health',{signal:AbortSignal.timeout(5000)}).then(response=>response.ok?response.json():null).then(async health=>{
+  const slugs=Array.isArray(health?.performers)?performersOnStage.filter(slug=>health.performers.includes(slug)):['dot'];
+  const ready=await world.configurePerformers(slugs);
+  availableLineup=performersOnStage.reduce((mask,slug,index)=>mask|(ready.includes(slug)?1<<index:0),1);
+  const visible=(savedLineup&availableLineup)||(savedLineup?1:0);
+  lineup.forEach((button,index)=>{
+    button.checked=Boolean(visible&(1<<index));
+    button.disabled=!(availableLineup&(1<<index));
+    button.closest('label').hidden=button.disabled;
+  });
+  cameraControls.setBackToBackAvailable(ready.length>1);
+}).catch(()=>{});
 function streamAudio(audible,{claim=false}={}) {
   hearStream=audible;
   if(audible)nativeOutput.start({claim}).then(available=>{
@@ -171,6 +211,7 @@ tableVisibility.addEventListener('change',()=>{
   try { localStorage.setItem('dot.showTable',String(tableVisibility.checked)); } catch {}
 });
 venue.addEventListener('change',()=>{
+  resetSceneCycle();
   try { localStorage.setItem('dot.venue',venue.value); } catch {}
 });
 by('booth-controls').addEventListener('click',()=>boothPanel.showModal());
@@ -183,7 +224,8 @@ function upcomingRecords() {
 function renderQueue(){
   const upcoming=upcomingRecords();
   const total=nativeState?.queueTotal??upcoming.length;
-  const editable=!nativeState?.active&&!follow?.program?.playing&&!busy&&upcoming.length>1&&total===upcoming.length;
+  const editable=!nativeState?.playlistOwnsQueue&&!nativeState?.active&&!follow?.program?.playing&&!busy&&
+    upcoming.length>1&&total===upcoming.length;
   const key=JSON.stringify([editable,total,upcoming.map(track=>[track.id,track.title])]);
   if(key===queueRenderKey)return;
   queueRenderKey=key;
@@ -226,6 +268,24 @@ freshSet.addEventListener('click',()=>{
   const {id:sessionId,startedAt=null,planId,queueTotal}=nativeState;
   void nativeAction({action:'new-set',expected:{sessionId,startedAt,planId,queueTotal}});
 });
+by('playlist-load').addEventListener('submit',event=>{
+  event.preventDefault();
+  if(!nativeState||playlistLoad.disabled||!playlistPath.value.trim())return;
+  const {id:sessionId,startedAt=null,planId,queueTotal}=nativeState;
+  void nativeAction({action:'playlist-load',path:playlistPath.value.trim(),
+    expected:{sessionId,startedAt,planId,queueTotal}});
+});
+playlistPath.addEventListener('input',()=>{
+  if(playlistActionError){
+    playlistActionError='';
+    updateButtons();
+  }
+});
+playlistStart.addEventListener('click',()=>{
+  if(!nativeState?.playlist||playlistStart.disabled)return;
+  if(soundPreference===true)streamAudio(true);
+  void nativeAction({action:'playlist-start',expected:{sessionId:nativeState.id,playlistId:nativeState.playlist.id}},'cue');
+});
 virtualDJIdeas.addEventListener('change',()=>void nativeAction({
   action:'virtualdj-ideas',enabled:virtualDJIdeas.checked
 }));
@@ -234,6 +294,8 @@ pacing.addEventListener('change',()=>{
 });
 async function nativeAction(payload, reaction) {
   if (busy) return;
+  const playlistAction=payload.action==='playlist-load'||payload.action==='playlist-start';
+  if(playlistAction||payload.action==='new-set')playlistActionError='';
   mutationRevision++;
   busy=true; nativeError='';
   operation={name:payload.action,detail:payload.query||''};
@@ -259,6 +321,7 @@ async function nativeAction(payload, reaction) {
     nativeError=error.message;
     nativeErrorAt=performance.now();
     notice(nativeError);
+    if(playlistAction)playlistActionError=nativeError;
   } finally {
     busy=false; operation=null; updateButtons();
     void pollNative();
@@ -266,6 +329,9 @@ async function nativeAction(payload, reaction) {
 }
 headphones.addEventListener('change',() => {
   try { localStorage.setItem('dot.headphones',String(headphones.checked)); } catch {}
+});
+expressions.addEventListener('change',() => {
+  try { localStorage.setItem('dot.expressions',String(expressions.checked)); } catch {}
 });
 expand.hidden=!document.fullscreenEnabled;
 expand.addEventListener('click',() => {
@@ -310,7 +376,7 @@ function renderLibrary() {
     const queued=nativeState?.queuedIds?.includes(track.id)||nativeState?.order?.some(record=>record.id===track.id);
     add.textContent=queued?'Queued':'Queue';
     add.setAttribute('aria-label', [`${queued?'Queued':'Queue'} ${track.title}`,track.details].filter(Boolean).join(', '));
-    add.disabled=busy||queued||!/^virtualdj:[a-f0-9]{64}$/.test(track.id||'');
+    add.disabled=busy||nativeState?.playlistOwnsQueue===true||queued||!/^virtualdj:[a-f0-9]{64}$/.test(track.id||'');
     add.addEventListener('click',()=>void nativeAction({action:'queue',id:track.id},'cue'));
     row.append(copy,bpm,add);
     list.appendChild(row);
@@ -324,7 +390,7 @@ function updateButtons() {
   const livePlay=Boolean(follow?.program?.playing);
   const running=livePlay||Boolean(nativeState?.active&&!['discovering','catalog-ready'].includes(nativeState.phase));
   const size=nativeState?.queueTotal??nativeState?.order?.length??0;
-  transport.disabled=busy||(!running&&(!nativeState?.connected||size<2||size>12));
+  transport.disabled=busy||(!running&&(!nativeState?.connected||size<2||size>12||nativeState?.playlistOwnsQueue===true));
   transport.title=!running&&size>12?'Use New set to start a fresh queue.':'';
   freshSet.disabled=!nativeState||busy||livePlay||nativeState.active;
   transport.textContent=running?'Stop set':'Start set';
@@ -338,6 +404,20 @@ function updateButtons() {
   if(cadenceHelp.textContent!==cadenceText)cadenceHelp.textContent=cadenceText;
   mix.disabled=busy||!livePlay||!nativeState?.canMixNow;
   mix.title=mix.disabled?'Hyphy Engine enables early mixing when the next deck is cued.':'Mix into the next record';
+  const playlist=nativeState?.playlist;
+  const loading=playlist?.status==='loading'||operation?.name==='playlist-load';
+  setHidden(playlistPanel,nativeState?.playlistAvailable!==true);
+  setHidden(playlistSelection,!playlist?.name);
+  playlistLoad.disabled=busy||running||loading||!nativeState?.connected;
+  playlistLoad.textContent=loading?'Loading…':'Load playlist';
+  playlistStart.disabled=busy||running||loading||!nativeState?.connected||playlist?.status!=='ready';
+  setText(by('playlist-name'),playlist?.name||'');
+  setText(by('playlist-position'),playlist?.count>0 ? (playlist.position>0 ?
+    `Track ${playlist.position} of ${playlist.count}` : `${playlist.count} tracks in playlist order`) : '');
+  const detail=loading?'Reading the saved playlist…':operation?.name==='playlist-start'?'Preparing Deck A…':
+    playlistActionError||playlist?.message;
+  setText(playlistStatus,detail||'');
+  setHidden(playlistStatus,!detail);
   renderQueue();
 }
 transport.addEventListener('click',()=>{
@@ -381,7 +461,7 @@ async function pollNative() {
         artworkUrl:track.artworkUrl||existing?.artworkUrl});
     }
     liveLibrary=[...crate.values()];
-    const key=JSON.stringify([liveLibrary.map(t=>[t.id,t.title,t.artist,t.bpm,t.duration,t.remix,t.album,t.engineChecked]),nativeState.order.map(t=>t.id),nativeState.queuedIds,nativeState.active,nativeState.connected,current?.current]);
+    const key=JSON.stringify([liveLibrary.map(t=>[t.id,t.title,t.artist,t.bpm,t.duration,t.remix,t.album,t.engineChecked]),nativeState.order.map(t=>t.id),nativeState.queuedIds,nativeState.active,nativeState.connected,nativeState.playlistOwnsQueue,current?.current]);
     if(key!==nativeKey){nativeKey=key;renderLibrary();}
     if(!busy&&!nativeError){
       const searching=['queued','searching','reading','done','error'].includes(nativeState.search?.status) &&
@@ -485,10 +565,30 @@ function renderActivityHistory() {
   while(activityHistoryList.children.length>nodes.length)activityHistoryList.lastElementChild.remove();
 }
 
+function sceneCycleBlocked(frame) {
+  return document.hidden||frame.mixing||(frame.playing&&frame.transitionIn!==null&&frame.transitionIn<7)||
+    boothPanel.open||chatPanel.matches(':popover-open')||activityPanel.matches(':popover-open')||
+    by('camera-panel').matches(':popover-open');
+}
+
+function cycleScene(clock,frame) {
+  if(!sceneOptions.checked)return;
+  const next=sceneCycle.next(clock,venue.value,sceneCycleBlocked(frame));
+  if(next===null)return;
+  const switchScene=()=>{
+    if(sceneOptions.checked&&!sceneCycleBlocked(liveFrame()))venue.value=next;
+    resetSceneCycle();
+  };
+  if(reduceSceneMotion.matches){switchScene();return;}
+  stage.dataset.sceneFade='';
+  sceneFadeTimer=setTimeout(switchScene,180);
+}
+
 function tick() {
   const clock=performance.now();
   if(clock>=nextPollAt){nextPollAt=clock+400;void pollNative();}
   const frame=liveFrame();
+  cycleScene(clock,frame);
   frame.level=getNativeLevel();
   if(hearStream&&usingNativeOutput)syncStreamAudioControls();
   const nextDisplay=upNext({currentId:frame.currentRecord,program:follow?.program,
@@ -503,6 +603,7 @@ function tick() {
     transitionIn:nextDisplay.timingMatches?frame.transitionIn:null, gesture:talk?.gesture,
   });
   const payload={...frame,venue:Number(venue.value),lineup:lineupMask(),showCrates:crateVisibility.checked,showTable:tableVisibility.checked,headphones:headphones.checked,
+    dotExpressions:expressions.checked,
     talkPhase:talk?.phase||'',talkGesture:talk?.gesture||'',talkEmotion:talk?.emotion||'',talkLevel:talk?.level||0,
     moveFeedbackId:talk?.feedback?.id??0,moveFeedbackName:talk?.feedback?.move||'',
     moveFeedbackDirection:talk?.feedback?.direction??0,

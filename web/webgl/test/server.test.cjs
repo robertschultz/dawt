@@ -1,6 +1,8 @@
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
+const {mkdtemp,rm,symlink,writeFile}=require('node:fs/promises');
 const {createServer}=require('node:http');
+const {tmpdir}=require('node:os');
 const {join}=require('node:path');
 const {test}=require('node:test');
 const {createWebGLServer,loopbackRelay}=require('../server.cjs');
@@ -97,6 +99,27 @@ test('local renderer serves files and reports disconnected Engine and audio',asy
   assert.equal((await fetch(origin+'/dj-native')).status,503);
   assert.equal((await fetch(origin+'/dj-audio')).status,403);
   assert.equal((await fetch(origin+'/dj-audio',{headers:{'sec-fetch-site':'same-origin'}})).status,503);
+});
+
+test('the private cast is opt-in, requires both local files, and rejects symbolic links',async t=>{
+  const modelDirectory=await mkdtemp(join(tmpdir(),'dawt-local-cast-'));
+  t.after(()=>rm(modelDirectory,{recursive:true,force:true}));
+  const fixture='glTF fixture';
+  await Promise.all(['bear.glb','bear-headphones.glb','fox.glb'].map(name=>writeFile(join(modelDirectory,name),fixture)));
+  await symlink(join(modelDirectory,'bear-headphones.glb'),join(modelDirectory,'fox-headphones.glb'));
+  const standard=await listen(t,createWebGLServer({modelDirectory}));
+  const enabled=await listen(t,createWebGLServer({modelDirectory,localPerformers:true}));
+  const performers=async origin=>(await (await fetch(origin+'/health')).json()).performers;
+  assert.deepEqual(await performers(standard),['dot']);
+  assert.equal((await fetch(standard+'/models/bear.glb')).status,404);
+  assert.deepEqual(await performers(enabled),['dot','bear']);
+  assert.equal(await (await fetch(enabled+'/models/bear.glb')).text(),fixture);
+  const headphones=await fetch(enabled+'/models/bear-headphones.glb',{method:'HEAD'});
+  assert.equal(headphones.status,200);
+  assert.equal(headphones.headers.get('content-type'),'model/gltf-binary');
+  assert.equal((await fetch(enabled+'/models/fox.glb')).status,404);
+  assert.equal((await fetch(enabled+'/models/fox-headphones.glb')).status,404);
+  assert.equal((await fetch(enabled+'/models/other-private.glb')).status,404);
 });
 
 test('canonical Engine adapter serves compact queue, Talk and artwork through WebGL',async t=>{

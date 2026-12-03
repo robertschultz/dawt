@@ -58,8 +58,18 @@ function staticMeshes(source) {
   return result;
 }
 
+function capturePracticalLights(group) {
+  const lights=new Map();
+  group.traverse(mesh=>{
+    for(const material of [].concat(mesh.material)) {
+      if(material?.emissive?.getHex()&&material.emissiveIntensity>0)lights.set(material,material.emissiveIntensity);
+    }
+  });
+  return lights;
+}
+
 export function createVenueRuntime({scene,floor,load,status}) {
-  let current = null, generation = 0, visible = true;
+  let current = null, generation = 0, visible = true, practicalLights=null, lastDarkness=0;
 
   function show(id) {
     const venue = resolveVenue(id);
@@ -74,8 +84,11 @@ export function createVenueRuntime({scene,floor,load,status}) {
       disposeVenue(current.group);
       current = null;
     }
+    practicalLights=null;
+    lastDarkness=0;
     const install = next => {
       current = next;
+      if(venue.asset)practicalLights=capturePracticalLights(next.group);
       current.group.visible = visible;
       scene.add(current.group);
     };
@@ -96,6 +109,15 @@ export function createVenueRuntime({scene,floor,load,status}) {
     return venue;
   }
 
-  return {show, visible(value) { visible=value; if(current)current.group.visible=value; },
-    update(seconds,level) { if(visible)current?.update?.(seconds,level); }};
+  function update(seconds,level,darkness=0) {
+    if(!visible||!current)return;
+    if(practicalLights&&darkness!==lastDarkness) {
+      const power=1-darkness*.91;
+      for(const [material,baseline] of practicalLights)material.emissiveIntensity=baseline*power;
+      lastDarkness=darkness;
+    }
+    current.update?.(seconds,level);
+  }
+
+  return {show,update, visible(value) { visible=value; if(current)current.group.visible=value; }};
 }

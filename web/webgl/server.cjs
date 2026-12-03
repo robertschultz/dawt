@@ -1,12 +1,16 @@
 const {createReadStream} = require('node:fs');
 const {lstat} = require('node:fs/promises');
 const {createServer,request:httpRequest} = require('node:http');
-const {join} = require('node:path');
+const {basename,join} = require('node:path');
 const {pipeline} = require('node:stream/promises');
 const models = require('./public-models.json');
 const {createVirtualDJAudio,listenerRequest,AUDIO_PROTOCOL_HEADER,AUDIO_PROTOCOL_VERSION} = require('./src/virtualdj-audio.cjs');
 const {openMasterMeterFile} = require('./src/master-meter.cjs');
 
+const LOCAL_PERFORMERS=['bear','fox'];
+const performerFiles=name=>[name,name+'-headphones'].map(id=>id+'.glb');
+const localModelRoutes=new Map(LOCAL_PERFORMERS.flatMap(name=>
+  performerFiles(name).map(filename=>['/models/'+filename,name])));
 const headers = {
   'x-content-type-options': 'nosniff',
   'cache-control': 'no-store',
@@ -25,10 +29,11 @@ function json(response,status,value) {
   response.writeHead(status,{...headers,'content-type':'application/json; charset=utf-8'}).end(JSON.stringify(value));
 }
 
-async function serve(response,file,head) {
+async function serve(response,file,head,modelDirectory) {
   const [name,type]=file;
-  const path=join(__dirname,name);
-  if(type==='model/gltf-binary'&&!await modelsDirectory())
+  const isModel=type==='model/gltf-binary';
+  const path=isModel?join(modelDirectory,basename(name)):join(__dirname,name);
+  if(isModel&&!await isModelDirectory(modelDirectory))
     return response.writeHead(404,headers).end();
   const metadata=await lstat(path).catch(()=>null);
   if(!metadata?.isFile())return response.writeHead(404,headers).end();
@@ -38,9 +43,15 @@ async function serve(response,file,head) {
   catch{response.destroy();}
 }
 
-async function modelsDirectory() {
-  const metadata=await lstat(join(__dirname,'models')).catch(()=>null);
+async function isModelDirectory(modelDirectory) {
+  const metadata=await lstat(modelDirectory).catch(()=>null);
   return metadata?.isDirectory()===true;
+}
+
+async function availableModels(modelDirectory,names) {
+  if(!await isModelDirectory(modelDirectory))return false;
+  const entries=await Promise.all(names.map(name=>lstat(join(modelDirectory,name)).catch(()=>null)));
+  return entries.every(entry=>entry?.isFile());
 }
 
 function loopbackRelay(value) {
@@ -107,7 +118,8 @@ async function command(request,response,path,engine) {
   }catch(error){return json(response,error.status||400,{error:error.message});}
 }
 
-function createWebGLServer({engine=require('../src/hyphy-engine.cjs'),audio=null,relay=null}={}) {
+function createWebGLServer({engine=require('../src/hyphy-engine.cjs'),audio=null,relay=null,
+  localPerformers=false,modelDirectory=join(__dirname,'models')}={}) {
   const server=createServer(async(request,response)=>{
     const address=server.address();
     const host=request.headers.host;
@@ -116,14 +128,19 @@ function createWebGLServer({engine=require('../src/hyphy-engine.cjs'),audio=null
     const [path,rawQuery]=request.url.split('?',2);
     if(request.method==='POST'&&['/dj-native','/dj-voice','/dj-chat'].includes(path))
       return command(request,response,path,engine);
-    if(request.method==='HEAD'&&files.has(path))return serve(response,files.get(path),true);
+    const performer=localPerformers===true?localModelRoutes.get(path):null;
+    if(performer&&(request.method==='GET'||request.method==='HEAD')){
+      if(!await availableModels(modelDirectory,performerFiles(performer)))return response.writeHead(404,headers).end();
+      return serve(response,[path,'model/gltf-binary'],request.method==='HEAD',modelDirectory);
+    }
+    if(request.method==='HEAD'&&files.has(path))return serve(response,files.get(path),true,modelDirectory);
     if(request.method!=='GET')return response.writeHead(405,headers).end();
-    if(files.has(path))return serve(response,files.get(path),false);
+    if(files.has(path))return serve(response,files.get(path),false,modelDirectory);
     if(path==='/health'){
-      const ready=await modelsDirectory()&&await Promise.all(
-        Object.keys(models).map(name=>lstat(join(__dirname,'models',name+'.glb')).catch(()=>null)),
-      ).then(entries=>entries.every(entry=>entry?.isFile()));
-      return json(response,200,{renderer:'webgl',modelsReady:ready,
+      const ready=await availableModels(modelDirectory,Object.keys(models).map(name=>name+'.glb'));
+      const local=localPerformers===true?await Promise.all(LOCAL_PERFORMERS.map(async name=>
+        await availableModels(modelDirectory,performerFiles(name))?name:null)):[];
+      return json(response,200,{renderer:'webgl',modelsReady:ready,performers:['dot',...local.filter(Boolean)],
         audio:relay?{source:'local-relay'}:audio?.status()??null});
     }
     if(path==='/dj-native'||path==='/dj-activity'){
@@ -166,7 +183,7 @@ if(require.main===module){
   let audio;
   try{audio=udp?createVirtualDJAudio(Number(udp),{onMasterWindow:meter?.write}):null;}
   catch(error){meter?.close();throw error;}
-  const server=createWebGLServer({audio,relay});
+  const server=createWebGLServer({audio,relay,localPerformers:process.env.HYPHY_STAGE_LOCAL_PERFORMERS==='1'});
   server.once('close',()=>meter?.close());
   server.listen(port,'127.0.0.1',()=>console.log(`Hyphy Stage WebGL: http://127.0.0.1:${server.address().port}/dj`));
 }

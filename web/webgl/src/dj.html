@@ -37,9 +37,13 @@
       <section id="camera-panel" class="camera-panel" popover aria-label="Camera views">
         <fieldset class="camera-modes">
           <legend>Camera</legend>
-          <label><input type="radio" name="stage-camera" value="wide" checked><span>Wide</span></label>
-          <label><input type="radio" name="stage-camera" value="cinematic"><span>Cinematic</span></label>
-          <label><input type="radio" name="stage-camera" value="booth"><span>Booth Cam</span></label>
+          <label><input type="radio" name="stage-camera" value="wide" checked><span>Wide<small>Full stage, steady frame</small></span></label>
+          <label><input type="radio" name="stage-camera" value="cinematic"><span>Cinematic<small>Slow sweep around the booth</small></span></label>
+          <label><input type="radio" name="stage-camera" value="director"><span>Show Director<small>Musical phrases and handoff close-ups</small></span></label>
+          <label><input type="radio" name="stage-camera" value="front-row"><span>Front Row<small>Low angle, close to the performer</small></span></label>
+          <label><input type="radio" name="stage-camera" value="after-dark"><span>After Dark<small>Dim the room and light the edges</small></span></label>
+          <label id="back-to-back-option" hidden><input type="radio" name="stage-camera" value="back-to-back" disabled><span>Back to Back<small>Performers trade the booth on the beat</small></span></label>
+          <label><input type="radio" name="stage-camera" value="booth"><span>Booth Cam<small>Overhead view of the live blend</small></span></label>
         </fieldset>
         <label class="sleeve-option">
           <span><strong>Sleeve Show</strong><small>Reveal incoming cover art during handoffs.</small></span>
@@ -144,16 +148,39 @@
         <label>Scene <select id="venue">
           <option value="0">Warehouse</option>
         </select></label>
+        <label>Cycle scenes<input id="cycle-scenes" type="checkbox"></label>
         <label>Now playing in wide view<input id="native-hud" type="checkbox" checked></label>
         <label>Show record crates<input id="show-crates" type="checkbox" checked></label>
         <label>Show table<input id="show-table" type="checkbox" checked></label>
         <label id="virtualdj-ideas-option" hidden>Suggest tracks with VirtualDJ Ideas<input id="virtualdj-ideas" type="checkbox" disabled></label>
         <label>Headphones<input id="headphones" type="checkbox" checked></label>
+        <label>Dot facial expressions<input id="dot-expressions" type="checkbox"></label>
         <fieldset class="performers">
           <legend>Lineup</legend>
           <label>Dot<input id="lineup-dot" type="checkbox" checked></label>
+          <label hidden>Bear<input id="lineup-bear" type="checkbox" disabled></label>
+          <label hidden>Fox<input id="lineup-fox" type="checkbox" disabled></label>
         </fieldset>
       </div>
+      </section>
+      <section id="playlist-panel" class="playlist-panel" aria-labelledby="playlist-title" hidden>
+        <h2 id="playlist-title">Playlist</h2>
+        <form id="playlist-load" class="playlist-load">
+          <label for="playlist-path">Saved playlist path</label>
+          <div>
+            <input id="playlist-path" type="text" maxlength="512" autocomplete="off" spellcheck="false"
+              placeholder="Paste a playlist path" required>
+            <button id="playlist-load-button" type="submit">Load playlist</button>
+          </div>
+        </form>
+        <div id="playlist-selection" class="playlist-selection" hidden>
+          <div class="playlist-summary">
+            <strong id="playlist-name"></strong>
+            <span id="playlist-position"></span>
+          </div>
+          <button id="playlist-start" type="button" disabled>Play playlist</button>
+        </div>
+        <p id="playlist-status" class="setting-help" role="status" hidden></p>
       </section>
       <section class="queue-panel" aria-labelledby="queue-title">
         <header><h2 id="queue-title">Up next</h2><span id="queue-count"></span></header>
