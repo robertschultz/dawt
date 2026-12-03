@@ -5,6 +5,7 @@ if (!Number.isInteger(port)||port<1024||port>65535) throw Error('Invalid Hyphy E
 const MAX_RESPONSE=3_000_000;
 const LIVE_SESSION='/api/set-session?view=live';
 const MIX_CADENCES=['measured','test-30','test-60'];
+const PLAYLIST_STATUSES=['loading','ready','playing','completed','stopped','error'];
 let statusRequest;
 let activityRequest;
 let mutation=false;
@@ -122,6 +123,18 @@ function playbackBlock(session){
   if(decks.length===1)return {title,detail:`Afterhours found a different recording on spare deck ${decks[0]}. Check that deck in VirtualDJ before restarting.`};
   return {title,detail:'Afterhours found different recordings on spare decks C and D. Check those decks in VirtualDJ before restarting.'};
 }
+function publicPlaylist(value){
+  if(!value||typeof value.id!=='string'||!value.id||value.id.length>80||
+    !PLAYLIST_STATUSES.includes(value.status))return null;
+  const count=Number.isSafeInteger(value.count)&&value.count>=0?value.count:0;
+  const position=Number.isSafeInteger(value.position)&&value.position>0&&value.position<=count?value.position:0;
+  return {id:value.id,name:activityText(value.name,150),status:value.status,count,position,
+    message:activityText(value.message,240)};
+}
+function queueExpectation(session){
+  return {sessionId:session.id,startedAt:session.startedAt??null,planId:session.executionPlan?.id??null,
+    queueTotal:session.order?.length??0};
+}
 function publicState(session){
   const block=playbackBlock(session);
   const rolling=session.rollingQueue;
@@ -146,6 +159,8 @@ function publicState(session){
     activeEntryCadence:session.active&&session.startedAt!=null&&session.mixStyle==='phrase'
       ? (session.entryCadence||[]) : null,
     virtualDJIdeas:session.virtualDJIdeasAvailable===true ? {enabled:session.useVirtualDJIdeas===true} : null,
+    playlistAvailable:session.playlistAvailable===true,
+    playlist:session.playlistAvailable===true?publicPlaylist(session.playlist):null,
     handoff:session.phase==='mixing'&&trackId(session.activeHandoff?.from)&&trackId(session.activeHandoff?.to)
       ? {from:session.activeHandoff.from,to:session.activeHandoff.to} : null,
     blendFrom:session.phase==='mixing' ? activityText(session.order?.[index]?.title,120) : '',
@@ -255,12 +270,27 @@ async function run(input) {
       return publicState(await post('/api/library',{action:'search',query:input.query.trim(),bpmMin:40,bpmMax:300}));
     }
     const current=await request(LIVE_SESSION);
+    const refused=message=>Object.assign(Error(message),{status:409});
+    if(input.action==='playlist-load'||input.action==='playlist-start'){
+      if(current.playlistAvailable!==true)throw refused('Saved playlists are unavailable in this Afterhours connection.');
+      if(current.active||current.telemetry?.decks?.some(deck=>deck.playing===true))
+        throw refused('Pause the current set before changing playlists.');
+      if(input.action==='playlist-load'){
+        const path=typeof input.path==='string'?input.path.trim():'';
+        if(!path||path.length>512||/[\u0000-\u001f\u007f]/.test(path))throw Error('Enter a saved playlist path.');
+        const expected=queueExpectation(current);
+        if(!input.expected||Object.keys(expected).some(key=>input.expected[key]!==expected[key]))
+          throw refused('The queue changed. Check the booth before loading this playlist.');
+        return publicState(await post('/api/set-session',{action:'playlist-load',path,expected}));
+      }
+      const playlist=publicPlaylist(current.playlist);
+      if(playlist?.status!=='ready'||input.expected?.sessionId!==current.id||input.expected?.playlistId!==playlist.id)
+        throw refused('The loaded playlist changed. Check the playlist before playing it.');
+      const expected={sessionId:current.id,playlistId:playlist.id};
+      return publicState(await post('/api/set-session',{action:'playlist-start',expected}));
+    }
     if(input.action==='new-set'){
-      const expected={
-        sessionId:current.id,startedAt:current.startedAt??null,planId:current.executionPlan?.id??null,
-        queueTotal:current.order?.length??0,
-      };
-      const refused=message=>Object.assign(Error(message),{status:409});
+      const expected=queueExpectation(current);
       if(!input.expected||Object.keys(expected).some(key=>input.expected[key]!==expected[key]))
         throw refused('The set changed. Check the queue before starting a new set.');
       if(current.active||current.telemetry?.decks?.some(deck=>deck.playing===true))

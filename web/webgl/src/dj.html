@@ -155,6 +155,25 @@
         </fieldset>
       </div>
       </section>
+      <section id="playlist-panel" class="playlist-panel" aria-labelledby="playlist-title" hidden>
+        <h2 id="playlist-title">Playlist</h2>
+        <form id="playlist-load" class="playlist-load">
+          <label for="playlist-path">Saved playlist path</label>
+          <div>
+            <input id="playlist-path" type="text" maxlength="512" autocomplete="off" spellcheck="false"
+              placeholder="Paste a playlist path" required>
+            <button id="playlist-load-button" type="submit">Load playlist</button>
+          </div>
+        </form>
+        <div id="playlist-selection" class="playlist-selection" hidden>
+          <div class="playlist-summary">
+            <strong id="playlist-name"></strong>
+            <span id="playlist-position"></span>
+          </div>
+          <button id="playlist-start" type="button" disabled>Play playlist</button>
+        </div>
+        <p id="playlist-status" class="setting-help" role="status" hidden></p>
+      </section>
       <section class="queue-panel" aria-labelledby="queue-title">
         <header><h2 id="queue-title">Up next</h2><span id="queue-count"></span></header>
         <ol id="queue-list"></ol>

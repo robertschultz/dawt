@@ -287,6 +287,23 @@
 .panel-content .settings>label{min-height:28px;font-size:13px}
 .panel-content .settings select{min-width:0;max-width:66%;min-height:38px;padding:5px 8px;border-radius:7px}
 .panel-content .settings input[type=checkbox]{width:17px;height:17px;margin:0 2px}
+.playlist-panel{padding:16px 18px 15px}
+.playlist-panel h2{margin:0 0 10px}
+.playlist-load{display:grid;gap:6px}
+.playlist-load label{font-size:13px;color:var(--muted)}
+.playlist-load>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.playlist-load input,.playlist-load button,.playlist-selection button{
+  min-width:0;min-height:40px;padding:6px 9px;border:1px solid var(--line);border-radius:7px;background:#253140
+}
+.playlist-load input{width:100%}
+.playlist-load input::placeholder{color:var(--muted)}
+.playlist-panel button:hover:not(:disabled){filter:brightness(1.09)}
+.playlist-selection{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;margin-top:12px}
+.playlist-summary{display:grid;gap:3px;min-width:0}
+.playlist-summary strong{overflow-wrap:anywhere;line-height:1.32}
+.playlist-summary span{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.playlist-selection button:not(:disabled){background:#ddd6ff;color:#1d1635;border-color:transparent}
+.playlist-panel .setting-help{margin:8px 0 0}
 .panel-content .queue-panel{padding:14px 18px}
 .panel-content .queue-panel li{min-height:36px}
 .panel-content .library header{padding:14px 18px 0;border:0}

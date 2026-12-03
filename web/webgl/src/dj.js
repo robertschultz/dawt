@@ -70,6 +70,12 @@ const expand = by('expand');
 const transport = by('transport');
 const mix = by('mix');
 const freshSet=by('fresh-set');
+const playlistPanel=by('playlist-panel');
+const playlistPath=by('playlist-path');
+const playlistLoad=by('playlist-load-button');
+const playlistStart=by('playlist-start');
+const playlistSelection=by('playlist-selection');
+const playlistStatus=by('playlist-status');
 const pacing=by('set-pacing');
 const cadenceHelp=by('mix-cadence-help');
 const cadenceDescription=cadenceHelp.textContent;
@@ -78,6 +84,7 @@ const status = by('stream-state');
 let liveLibrary = [];
 let nativeState = null;
 let nativeError = '';
+let playlistActionError='';
 let nativeErrorAt = -Infinity;
 let nativeKey = '';
 let soundPreference=null;
@@ -183,7 +190,8 @@ function upcomingRecords() {
 function renderQueue(){
   const upcoming=upcomingRecords();
   const total=nativeState?.queueTotal??upcoming.length;
-  const editable=!nativeState?.active&&!follow?.program?.playing&&!busy&&upcoming.length>1&&total===upcoming.length;
+  const editable=!nativeState?.playlist&&!nativeState?.active&&!follow?.program?.playing&&!busy&&
+    upcoming.length>1&&total===upcoming.length;
   const key=JSON.stringify([editable,total,upcoming.map(track=>[track.id,track.title])]);
   if(key===queueRenderKey)return;
   queueRenderKey=key;
@@ -226,6 +234,24 @@ freshSet.addEventListener('click',()=>{
   const {id:sessionId,startedAt=null,planId,queueTotal}=nativeState;
   void nativeAction({action:'new-set',expected:{sessionId,startedAt,planId,queueTotal}});
 });
+by('playlist-load').addEventListener('submit',event=>{
+  event.preventDefault();
+  if(!nativeState||playlistLoad.disabled||!playlistPath.value.trim())return;
+  const {id:sessionId,startedAt=null,planId,queueTotal}=nativeState;
+  void nativeAction({action:'playlist-load',path:playlistPath.value.trim(),
+    expected:{sessionId,startedAt,planId,queueTotal}});
+});
+playlistPath.addEventListener('input',()=>{
+  if(playlistActionError){
+    playlistActionError='';
+    updateButtons();
+  }
+});
+playlistStart.addEventListener('click',()=>{
+  if(!nativeState?.playlist||playlistStart.disabled)return;
+  if(soundPreference===true)streamAudio(true);
+  void nativeAction({action:'playlist-start',expected:{sessionId:nativeState.id,playlistId:nativeState.playlist.id}},'cue');
+});
 virtualDJIdeas.addEventListener('change',()=>void nativeAction({
   action:'virtualdj-ideas',enabled:virtualDJIdeas.checked
 }));
@@ -234,6 +260,8 @@ pacing.addEventListener('change',()=>{
 });
 async function nativeAction(payload, reaction) {
   if (busy) return;
+  const playlistAction=payload.action==='playlist-load'||payload.action==='playlist-start';
+  if(playlistAction||payload.action==='new-set')playlistActionError='';
   mutationRevision++;
   busy=true; nativeError='';
   operation={name:payload.action,detail:payload.query||''};
@@ -259,6 +287,7 @@ async function nativeAction(payload, reaction) {
     nativeError=error.message;
     nativeErrorAt=performance.now();
     notice(nativeError);
+    if(playlistAction)playlistActionError=nativeError;
   } finally {
     busy=false; operation=null; updateButtons();
     void pollNative();
@@ -310,7 +339,7 @@ function renderLibrary() {
     const queued=nativeState?.queuedIds?.includes(track.id)||nativeState?.order?.some(record=>record.id===track.id);
     add.textContent=queued?'Queued':'Queue';
     add.setAttribute('aria-label', [`${queued?'Queued':'Queue'} ${track.title}`,track.details].filter(Boolean).join(', '));
-    add.disabled=busy||queued||!/^virtualdj:[a-f0-9]{64}$/.test(track.id||'');
+    add.disabled=busy||Boolean(nativeState?.playlist)||queued||!/^virtualdj:[a-f0-9]{64}$/.test(track.id||'');
     add.addEventListener('click',()=>void nativeAction({action:'queue',id:track.id},'cue'));
     row.append(copy,bpm,add);
     list.appendChild(row);
@@ -324,7 +353,7 @@ function updateButtons() {
   const livePlay=Boolean(follow?.program?.playing);
   const running=livePlay||Boolean(nativeState?.active&&!['discovering','catalog-ready'].includes(nativeState.phase));
   const size=nativeState?.queueTotal??nativeState?.order?.length??0;
-  transport.disabled=busy||(!running&&(!nativeState?.connected||size<2||size>12));
+  transport.disabled=busy||(!running&&(!nativeState?.connected||size<2||size>12||Boolean(nativeState?.playlist)));
   transport.title=!running&&size>12?'Use New set to start a fresh queue.':'';
   freshSet.disabled=!nativeState||busy||livePlay||nativeState.active;
   transport.textContent=running?'Stop set':'Start set';
@@ -338,6 +367,20 @@ function updateButtons() {
   if(cadenceHelp.textContent!==cadenceText)cadenceHelp.textContent=cadenceText;
   mix.disabled=busy||!livePlay||!nativeState?.canMixNow;
   mix.title=mix.disabled?'Hyphy Engine enables early mixing when the next deck is cued.':'Mix into the next record';
+  const playlist=nativeState?.playlist;
+  const loading=playlist?.status==='loading'||operation?.name==='playlist-load';
+  setHidden(playlistPanel,nativeState?.playlistAvailable!==true);
+  setHidden(playlistSelection,!playlist?.name);
+  playlistLoad.disabled=busy||running||loading||!nativeState?.connected;
+  playlistLoad.textContent=loading?'Loading…':'Load playlist';
+  playlistStart.disabled=busy||running||loading||!nativeState?.connected||playlist?.status!=='ready';
+  setText(by('playlist-name'),playlist?.name||'');
+  setText(by('playlist-position'),playlist?.count>0 ? (playlist.position>0 ?
+    `Track ${playlist.position} of ${playlist.count}` : `${playlist.count} tracks in playlist order`) : '');
+  const detail=loading?'Reading the saved playlist…':operation?.name==='playlist-start'?'Preparing Deck A…':
+    playlistActionError||playlist?.message;
+  setText(playlistStatus,detail||'');
+  setHidden(playlistStatus,!detail);
   renderQueue();
 }
 transport.addEventListener('click',()=>{
@@ -381,7 +424,7 @@ async function pollNative() {
         artworkUrl:track.artworkUrl||existing?.artworkUrl});
     }
     liveLibrary=[...crate.values()];
-    const key=JSON.stringify([liveLibrary.map(t=>[t.id,t.title,t.artist,t.bpm,t.duration,t.remix,t.album,t.engineChecked]),nativeState.order.map(t=>t.id),nativeState.queuedIds,nativeState.active,nativeState.connected,current?.current]);
+    const key=JSON.stringify([liveLibrary.map(t=>[t.id,t.title,t.artist,t.bpm,t.duration,t.remix,t.album,t.engineChecked]),nativeState.order.map(t=>t.id),nativeState.queuedIds,nativeState.active,nativeState.connected,nativeState.playlist?.id,current?.current]);
     if(key!==nativeKey){nativeKey=key;renderLibrary();}
     if(!busy&&!nativeError){
       const searching=['queued','searching','reading','done','error'].includes(nativeState.search?.status) &&

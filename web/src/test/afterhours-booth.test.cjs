@@ -92,6 +92,38 @@ test('loopback control reads reject redirects and oversized responses', async ()
   await assert.rejects(adapter.getState(), /oversized response/);
 });
 
+test('saved playlists load and play through two exact Engine requests', async () => {
+  const path='beatport:/Winter Test';
+  session.playlistAvailable=true;
+  session.playlist={id:'playlist-fixture',name:'Winter Test',status:'ready',count:34,position:0,path,
+    message:'Playlist is ready.',recordings:ids};
+  const loaded=await adapter.run({action:'playlist-load',path:' '+path+' ',
+    expected:{sessionId:'fixture',startedAt:null,planId:null,queueTotal:2}});
+  assert.deepEqual(loaded.playlist,{id:'playlist-fixture',name:'Winter Test',status:'ready',count:34,
+    position:0,message:'Playlist is ready.'});
+  await adapter.run({action:'playlist-start',expected:{sessionId:'fixture',playlistId:'playlist-fixture'}});
+  assert.deepEqual(requests(),[
+    ['/api/set-session',{action:'playlist-load',path,
+      expected:{sessionId:'fixture',startedAt:null,planId:null,queueTotal:2}}],
+    ['/api/set-session',{action:'playlist-start',expected:{sessionId:'fixture',playlistId:'playlist-fixture'}}],
+  ]);
+  assert.ok(calls.every(call=>call[2]===token));
+});
+
+test('saved playlist controls issue no mutation for a stale selection, an active set, or an old Engine', async () => {
+  const start={action:'playlist-start',expected:{sessionId:'fixture',playlistId:'another'}};
+  const load={action:'playlist-load',path:'beatport:/Winter Test',
+    expected:{sessionId:'fixture',startedAt:null,planId:null,queueTotal:2}};
+  await assert.rejects(adapter.run(load),{status:409});
+  session.playlistAvailable=true;
+  session.playlist={id:'playlist-fixture',name:'Winter Test',status:'ready',count:2};
+  await assert.rejects(adapter.run(start),{status:409});
+  await assert.rejects(adapter.run({...load,expected:{...load.expected,queueTotal:1}}),{status:409});
+  session.active=true;
+  await assert.rejects(adapter.run(load),{status:409});
+  assert.equal(calls.length,0);
+});
+
 test('booth starts measured, quick, and short blend sets through one Hyphy Engine path', async t => {
   for (const scenario of [
     { label: 'measured', options: {}, seconds: 30, style: 'phrase', measured: true, blend: null },
