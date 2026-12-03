@@ -135,15 +135,12 @@
         <button id="native-listen" type="button" aria-pressed="false">Hear music</button>
       </div>
       <div class="settings">
-        <label>Set pacing <select id="set-pacing">
-          <option value="standard">Measured mixes</option>
-          <option value="15">Quick set · 15 s per track</option>
-          <option value="20">Quick set · 20 s per track</option>
-          <option value="30">Quick set · 30 s per track</option>
-          <option value="blend-15">15 s crossfades</option>
-          <option value="blend-20">20 s crossfades</option>
-          <option value="blend-30">30 s crossfades</option>
+        <label>Mix cadence <select id="set-pacing" aria-describedby="mix-cadence-help" disabled>
+          <option value="measured">Measured mix</option>
+          <option value="test-30">30-second test</option>
+          <option value="test-60">60-second test</option>
         </select></label>
+        <p id="mix-cadence-help" class="setting-help">Applies to the next set. Measured mixes follow musical cues. Tests aim for the selected time between entries using verified cues.</p>
         <label>Scene <select id="venue">
           <option value="0">Warehouse</option>
         </select></label>
