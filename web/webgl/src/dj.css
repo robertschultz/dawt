@@ -310,6 +310,8 @@
 .playlist-panel h2{margin:0 0 10px;font-size:19px;letter-spacing:-.02em}
 .playlist-load{display:grid;gap:6px}
 .playlist-load label{font-size:13px;color:var(--muted)}
+.playlist-order{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:39px;padding-top:3px}
+.playlist-order select{min-height:37px;border-radius:7px}
 .playlist-load>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
 .playlist-load input,.playlist-load button,.playlist-selection button{
   min-width:0;min-height:40px;padding:6px 9px;border:1px solid var(--line);border-radius:7px;background:#253140

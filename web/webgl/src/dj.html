@@ -158,6 +158,12 @@
               placeholder="Paste a playlist path" required>
             <button id="playlist-load-button" type="submit">Load playlist</button>
           </div>
+          <label id="playlist-order-option" class="playlist-order" hidden>Playback order
+            <select id="playlist-order" disabled>
+              <option value="saved">Saved order</option>
+              <option value="smart-shuffle">Smart Shuffle</option>
+            </select>
+          </label>
         </form>
         <div id="playlist-selection" class="playlist-selection" hidden>
           <div class="playlist-summary">
