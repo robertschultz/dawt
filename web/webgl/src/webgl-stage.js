@@ -196,7 +196,7 @@ export function createWebGLStage(container,status) {
     previousOverhead=Boolean(boothCam);
     musicLevel=THREE.MathUtils.lerp(musicLevel,playing?edge(frame.level||0,0,1):0,1-Math.exp(-dt*7));
     const renderCamera=stageViews.frameCamera(camera,frame,seconds,dt,reduced,musicLevel,cameraDt);
-    venueRuntime.update(reduced?0:seconds,reduced?0:musicLevel);
+    venueRuntime.update(reduced?0:seconds,reduced?0:musicLevel,stageViews.venueDarkness());
     if(frame.moveFeedbackId&&frame.moveFeedbackId!==feedbackId){
       feedbackId=frame.moveFeedbackId;
       const name=feedbackMoves[frame.moveFeedbackName]??frame.moveFeedbackName;

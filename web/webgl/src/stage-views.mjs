@@ -46,8 +46,12 @@ export function createStageViews(THREE,scene,venueRuntime,{fill,rim,key,ambient}
     }
     const ease=overhead||reduced?1:1-Math.exp(-dt*13);
     const lightEase=overhead||reduced?1:1-Math.exp(-lightDt*3.8);
-    darkness=THREE.MathUtils.lerp(darkness,!overhead&&frame.cameraView==='after-dark'?1:0,lightEase);
-    handoff=THREE.MathUtils.lerp(handoff,!overhead&&!reduced&&frame.cameraView==='director'&&frame.playing&&frame.mixing?1:0,lightEase);
+    const nightTarget=!overhead&&frame.cameraView==='after-dark'?1:0;
+    const handoffTarget=!overhead&&!reduced&&frame.cameraView==='director'&&frame.playing&&frame.mixing?1:0;
+    darkness=THREE.MathUtils.lerp(darkness,nightTarget,lightEase);
+    handoff=THREE.MathUtils.lerp(handoff,handoffTarget,lightEase);
+    if(Math.abs(darkness-nightTarget)<.001)darkness=nightTarget;
+    if(Math.abs(handoff-handoffTarget)<.001)handoff=handoffTarget;
     strength=THREE.MathUtils.lerp(strength,art?.palette?art.strength:0,ease);
     emphasis=THREE.MathUtils.lerp(emphasis,art?.strength??0,ease);
     fill.color.copy(fillColor).lerp(nightFill,darkness*.78).lerp(coverColor,strength*.48);
@@ -104,5 +108,5 @@ export function createStageViews(THREE,scene,venueRuntime,{fill,rim,key,ambient}
     sleeve.rotation.z=overhead?0:.12*motionLift*(1-motionTravel);
   }
 
-  return {attach,frameCamera,poseSleeve,presentSleeve,coverStrength:()=>emphasis};
+  return {attach,frameCamera,poseSleeve,presentSleeve,coverStrength:()=>emphasis,venueDarkness:()=>darkness};
 }

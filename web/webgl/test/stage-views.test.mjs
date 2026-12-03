@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createStageViews } from '../src/stage-views.mjs';
+import { createVenueRuntime } from '../src/venue-runtime.mjs';
 
 test('After Dark relights the same stage and restores the selected venue on exit',()=>{
   const scene=new THREE.Scene();
@@ -24,6 +25,22 @@ test('After Dark relights the same stage and restores the selected venue on exit
   assert.equal(scene.fog.color.getHex(),0x652f18);
   assert.equal(key.intensity,2.35);
   assert.equal(rim.color.getHex(),0xd9eaff);
+});
+
+test('After Dark dims existing venue emissives and restores their authored power',async()=>{
+  const scene=new THREE.Scene(),room=new THREE.Group();
+  const windowLight=new THREE.MeshStandardMaterial({emissive:0xbfd3ff,emissiveIntensity:2.4});
+  room.add(new THREE.Mesh(new THREE.PlaneGeometry(),windowLight));
+  const status={classList:{add(){},remove(){}}};
+  const fixture=Promise.withResolvers();
+  const runtime=createVenueRuntime({scene,floor:{material:new THREE.MeshStandardMaterial()},status,load:()=>fixture.promise});
+  runtime.show(0);
+  fixture.resolve(room);
+  await fixture.promise;
+  runtime.update(30,0,1);
+  assert.ok(windowLight.emissiveIntensity<.25);
+  runtime.update(31,0,0);
+  assert.equal(windowLight.emissiveIntensity,2.4);
 });
 
 test('the sleeve reuses a bounded GPU texture across covers and excludes unreadable images', t => {
