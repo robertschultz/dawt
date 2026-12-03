@@ -7,14 +7,20 @@ const labels = {
   unverified: 'No verified next track',
   held: 'Queue on hold',
   awaiting: 'Awaiting next track',
+  'finding-opening': 'Finding the opening track',
+  'loading-opening': 'Loading the opening track',
 };
+
+const searchInProgress = status => ['queued', 'searching', 'reading'].includes(status);
+const isOpening = state => state === 'finding-opening' || state === 'loading-opening';
 
 export function upNext({ currentId, program, queue, playing, paused }) {
   const sampledAt = program?.clock?.sampledAtUnixMs;
+  const sameSession = Boolean(queue?.id && program?.session === queue.id);
   // Engine instance IDs survive set restarts. A program sample must belong
   // to this playback run before it can be paired with the queue.
-  const sameRun = Boolean(queue?.id && program?.session === queue.id &&
-    Number.isFinite(queue.startedAt) && Number.isFinite(sampledAt) && sampledAt >= queue.startedAt * 1000);
+  const sameRun = sameSession &&
+    Number.isFinite(queue.startedAt) && Number.isFinite(sampledAt) && sampledAt >= queue.startedAt * 1000;
   const order = queue?.order ?? [];
   const currentIndex = sameRun && currentId && currentId === program.current
     ? order.findIndex(track => track.id === currentId) : -1;
@@ -33,18 +39,35 @@ export function upNext({ currentId, program, queue, playing, paused }) {
   const timingMatches = Boolean(playing && upcoming && atQueueHead && scheduledPhase && !queue.handoffHeld &&
     program.nextTrack?.id === upcoming.id && program.sessionPhase === queue.phase);
 
-  const verifiedHold = sameRun && playing && queue.active === false && queue.phase === 'takeover' &&
-    program.sessionPhase === queue.phase && queue.rolling?.status === 'held' &&
-    queue.rolling.reason === 'verified-exit' && currentId && currentId === program.current &&
-    currentId === queue.rolling.currentId;
-  let state = verifiedHold ? 'held' : 'hidden';
+  const matchingTakeover = sameSession && playing && !paused && queue.active === false &&
+    queue.phase === 'takeover' && program.sessionPhase === queue.phase &&
+    currentId && currentId === program.current;
+  const verifiedHold = matchingTakeover && sameRun && queue.rolling?.status === 'held' &&
+    queue.rolling.reason === 'verified-exit' && currentId === queue.rolling.currentId;
+  // A held opener can be the exact playing record before the Engine
+  // establishes startedAt. Use its own request boundary in that case.
+  const startup = queue?.startup;
+  const guardedOpening = matchingTakeover && (queue.startedAt == null || sameRun) &&
+    queue.handoffHeld === true && queue.playbackBlock && startup?.status === 'playback-held' &&
+    order[0]?.id === currentId && Number.isFinite(sampledAt);
+  const openingHold = guardedOpening && startup.openingId === currentId &&
+    Number.isFinite(startup.requestedAt) && sampledAt >= startup.requestedAt * 1000;
+  // An older relay can still report a booth-wide block for a single opener
+  // without attributing this playback to a particular request.
+  const legacyHold = guardedOpening && order.length === 1 &&
+    startup.openingId === undefined && startup.requestedAt === undefined;
+  let state = verifiedHold || openingHold || legacyHold ? 'held' : 'hidden';
   if (upcoming) state = 'committed';
-  else if (queue?.active && (playing || activeQueue)) {
+  else if (queue?.active && !queue.playbackBlock && queue.phase === 'discovering' &&
+    queue.search?.opening === true && searchInProgress(queue.search.status)) state = 'finding-opening';
+  else if (queue?.active && !queue.playbackBlock && queue.phase === 'loading' &&
+    ['loading', 'starting'].includes(startup?.status)) state = 'loading-opening';
+  else if (queue?.active && (playing || activeQueue) && !paused) {
     const search = sameRun ? queue.search?.status : null;
     const preparation = sameRun ? queue.stagedStatus : null;
     const rolling = sameRun ? queue.rolling?.status : null;
     if (['needs-analysis', 'analyzing', 'ready'].includes(preparation)) state = 'preparing';
-    else if (['queued', 'searching', 'reading'].includes(search)) state = 'searching';
+    else if (searchInProgress(search)) state = 'searching';
     else if (preparation === 'blocked') state = 'stalled';
     else if (rolling === 'searching' || rolling === 'ranking') state = 'searching';
     else if (!preparation && rolling === 'held') state = 'unverified';
@@ -53,6 +76,13 @@ export function upNext({ currentId, program, queue, playing, paused }) {
 
   return {
     upcoming, timingMatches, visible: state !== 'hidden', state, recordingId: upcoming?.id || '',
-    label: upcoming ? [displayTrackTitle(upcoming.title), upcoming.artist].filter(Boolean).join(' · ') : labels[state] || '',
+    label: upcoming ? [displayTrackTitle(upcoming.title), upcoming.artist].filter(Boolean).join(' · ')
+      : openingHold ? 'Queue on hold · Check VirtualDJ' : labels[state] || '',
   };
+}
+
+export function nowPlayingMode({ next, hasTitle, finished, recordingPlaying, boothCam, hudEnabled }) {
+  if (boothCam || !hudEnabled || finished) return 'hidden';
+  if (hasTitle && (!isOpening(next.state) || recordingPlaying)) return 'track';
+  return next.visible && !next.upcoming ? 'status' : 'hidden';
 }

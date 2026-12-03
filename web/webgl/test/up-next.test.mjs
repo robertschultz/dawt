@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { crateSelectionTarget } from '../src/crate-records.mjs';
-import { upNext } from '../src/up-next.mjs';
+import { nowPlayingMode, upNext } from '../src/up-next.mjs';
 
 const tracks = ['One', 'Two', 'Three', 'Four', 'Five'].map((title, id) =>
   ({ id: String(id), title, artist: 'Fixture Artist' }));
@@ -150,6 +150,51 @@ test('only the verified playing record can keep Up Next visible during an automa
   const resumed = project({current: 1, next: 2});
   assert.equal(resumed.recordingId, tracks[2].id);
   assert.equal(resumed.timingMatches, true);
+});
+
+test('a guarded, currently playing opener shows the hold even before the playing boundary exists', () => {
+  const startup = {status: 'playback-held', openingId: tracks[0].id, requestedAt: startedAt};
+  const hold = {active: false, phase: 'takeover', startedAt: null, next: 1, order: tracks.slice(0, 1),
+    startup, handoffHeld: true, playbackBlock: {title: 'Restart blocked for deck check'}};
+  assert.deepEqual(project(hold), {upcoming: null, timingMatches: false, visible: true,
+    state: 'held', recordingId: '', label: 'Queue on hold · Check VirtualDJ'});
+  assert.equal(project({...hold, startup: {status: 'playback-held'}}).label, 'Queue on hold');
+  assert.equal(project({...hold, order: tracks, startup: {status: 'playback-held'}}).visible, false);
+  for (const change of [{playing: false}, {paused: true}, {programPhase: 'playing'}, {phase: 'ready'},
+    {programSession: 'other'}, {current: 1}, {handoffHeld: false}, {playbackBlock: null},
+    {sampledAtUnixMs: null}, {sampledAtUnixMs: startedAt * 1000 - 1}, {startedAt: 140},
+    {startup: {...startup, openingId: tracks[1].id}},
+    {startup: {...startup, requestedAt: null}}, {startup: {...startup, status: 'playback-unconfirmed'}}]) {
+    assert.equal(project({...hold, ...change}).visible, false, JSON.stringify(change));
+  }
+  const resumed = project({next: 1, startup});
+  assert.equal(resumed.recordingId, tracks[1].id);
+  assert.equal(resumed.timingMatches, true);
+});
+
+test('opening search and loading have a compact HUD before a recording is confirmed', () => {
+  const discovery = {current: -1, playing: false, order: [], startedAt: null, phase: 'discovering',
+    search: {status: 'searching', opening: true}};
+  const finding = project(discovery);
+  const loading = project({...discovery, phase: 'loading', startup: {status: 'starting'}});
+  const mode = (next, options) => nowPlayingMode({next, hudEnabled: true, ...options});
+  assert.deepEqual([finding.label, loading.label], ['Finding the opening track', 'Loading the opening track']);
+  for (const state of [finding, loading]) {
+    assert.equal(state.upcoming, null);
+    assert.equal(state.timingMatches, false);
+    assert.equal(mode(state), 'status');
+    assert.equal(mode(state, {hasTitle: true}), 'status');
+    assert.equal(mode(state, {hasTitle: true, recordingPlaying: true}), 'track');
+    assert.equal(mode(state, {hudEnabled: false}), 'hidden');
+    assert.equal(mode(state, {boothCam: true}), 'hidden');
+    assert.equal(mode(state, {finished: true}), 'hidden');
+  }
+  for (const change of [{active: false}, {phase: 'idle'}, {phase: 'loading'},
+    {search: {status: 'searching'}}, {search: {status: 'complete', opening: true}}]) {
+    const inactive = project({...discovery, ...change});
+    assert.equal(mode(inactive), 'hidden', JSON.stringify(change));
+    assert.equal(mode(inactive, {hasTitle: true}), 'track', JSON.stringify(change));
+  }
 });
 
 test('finished analysis does not mask a new search or hold', () => {

@@ -490,6 +490,36 @@ test('guard summaries distinguish one spare deck, an unknown guard, and an ordin
   assert.deepEqual(requests(), []);
 });
 
+test('the compact booth identifies guarded opening work without exposing raw request state', async () => {
+  const {upNext} = await import('../../webgl/src/up-next.mjs');
+  const openingNonce = 'a'.repeat(32);
+  Object.assign(session, {phase: 'discovering', active: true,
+    catalogSearch: {status: 'reading', openingNonce}});
+  let feed = await adapter.getState();
+  assert.equal(feed.state.search.opening, true);
+  assert.equal(feed.state.search.openingNonce, undefined);
+  assert.equal(upNext({queue: feed.state}).label, 'Finding the opening track');
+
+  const sampledAtUnixMs = Date.now();
+  const requestedAt = sampledAtUnixMs / 1000 - 2;
+  const current = ids[0];
+  Object.assign(session, {active: false, phase: 'takeover', resumeBlocked: true, startedAt: null,
+    order: records.slice(0, 1), copilot: {mode: 'off'},
+    startup: {status: 'playback-held', openingId: current, requestedAt, requestText: 'private fixture'}});
+  program = {session: session.id, sessionPhase: 'takeover', current, playing: true,
+    nextTrack: records[1], transitionInSeconds: 1, clock: {sampledAtUnixMs}};
+
+  feed = await adapter.getState();
+  assert.deepEqual(feed.state.startup, {status: 'playback-held', openingId: current, requestedAt});
+  assert.deepEqual(upNext({currentId: current, program: feed.program, queue: feed.state, playing: true}), {
+    upcoming: null, timingMatches: false, visible: true, state: 'held', recordingId: '',
+    label: 'Queue on hold · Check VirtualDJ',
+  });
+  session.startup.openingId = ids[1];
+  assert.deepEqual((await adapter.getState()).state.startup, {status: 'playback-held'});
+  assert.deepEqual(requests(), []);
+});
+
 test('Activity follows a Curator lookup and explains an automatic mix hold', async () => {
   const {resolveActivity} = await import('../dj-activity.js');
   const activity = async (playing, recordingPlaying=playing, currentRecord) => resolveActivity({isNative: true,

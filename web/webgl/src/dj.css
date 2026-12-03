@@ -96,6 +96,9 @@
 .now-next-label,.now-transition{color:#ccc9e6}
 .now-next-track{min-width:0;overflow:hidden;text-overflow:ellipsis;color:#fff;font-weight:600}
 .now-transition{flex:none;font-variant-numeric:tabular-nums}
+.now-playing[data-mode=status],.now-playing[data-mode=status] .now-copy{grid-template: auto / minmax(0,1fr)}
+.now-playing[data-mode=status] :is(.record-stage,.track-copy,.now-timing){display:none!important}
+.now-next-label[hidden]+.now-next-track{grid-column:1 / -1}
 @media(max-width:620px){
   .stage-bottom{gap:12px}
   .now-playing{--now-title-size:clamp(27px,7vw,39px);--now-title-height:clamp(52px,11vw,64px);
@@ -103,6 +106,7 @@
   .now-next{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:repeat(2,var(--now-next-line));column-gap:6px;row-gap:2px}
   .now-copy .now-next[hidden]{display:grid!important}
   .now-transition{grid-column:2;grid-row:2}
+  .now-playing[data-mode=status] .now-next{grid-template-rows:auto}
 }
 #stream-state{padding:8px 11px;border-radius:6px;background:#111824ed;color:#e5e9f7;font-size:12px}
 #stream-state.station-live{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
