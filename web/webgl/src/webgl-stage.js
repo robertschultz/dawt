@@ -12,6 +12,7 @@ import { createStageSleeve } from './stage-sleeve.mjs';
 import { renderPixelRatio } from './render-scale.mjs';
 import { createBackToBack, createPartyCamera, performersOnStage } from './party-camera.mjs';
 import { bindDotEyes, createDotExpressionMotion } from './dot-expressions.mjs';
+import { createPerformerClearance, ensembleSpacing, performerScale, performerViewWidth, takeoverSpacing } from './performer-layout.mjs';
 const workPoses={dig:'checking the crates',prepare:'checking the next cue',mix:'lining up the handoff'};
 const feedbackMoves={spin:'turn',jump:'hop',glide:'two-step',nod:'bounce',roll:'dip'};
 const smooth = t => t*t*(3-2*t);
@@ -70,7 +71,13 @@ export function createWebGLStage(container,status) {
 
   const cast = object => object.traverse(item => { if(item.isMesh){item.castShadow=true;item.receiveShadow=true;} });
   booth.add(createBoothFurniture(THREE));
-  load('crates').then(model=>{crateRack.add(model);cast(model);}).catch(()=>{});
+  const boothBounds=new THREE.Box3().setFromObject(booth);
+  const keepClear=createPerformerClearance();
+  let crateBounds=null;
+  load('crates').then(model=>{
+    crateBounds=new THREE.Box3().setFromObject(model);
+    crateRack.add(model);cast(model);
+  }).catch(()=>{});
   const {sleeve,jacket}=createStageSleeve(THREE);
   const sleeveBounds=new THREE.Box3().setFromObject(sleeve);
   stageViews.attach(sleeve,new THREE.Box3().setFromObject(jacket));
@@ -93,8 +100,7 @@ export function createWebGLStage(container,status) {
       const body=await load(slug);
       const box=new THREE.Box3().setFromObject(body);
       const center=box.getCenter(new THREE.Vector3());
-      const size=box.getSize(new THREE.Vector3());
-      const scale=1.76/size.y;
+      const scale=performerScale(slug,box.max.y-box.min.y);
       const rig=new THREE.Group();rig.position.copy(center).multiplyScalar(-scale);rig.scale.setScalar(scale);
       rig.updateMatrix();
       character.bounds=box.applyMatrix4(rig.matrix);
@@ -270,12 +276,15 @@ export function createWebGLStage(container,status) {
         dotPose=reaches?'lifting a record':reacts?({speaking:'speaking',working:workPoses[talkGesture]||'considering the request',hearing:'listening'}[talkPhase])
           : dotDancing?`doing a ${pose.move.replaceAll('-',' ')} move`:'hovering';
       }
-      const gap=show.length>1?1.92:0;
       const breath=Math.sin(seconds*2+character.index*.63);
       const swapProgress=takeover?smooth(takeover.travel):1;
-      const lane=takeover?(lead?2.55*(1-swapProgress):-2.55*swapProgress):(index-(show.length-1)*.5)*gap;
+      const lane=takeover?(lead?takeoverSpacing*(1-swapProgress):-takeoverSpacing*swapProgress)
+        :(index-(show.length-1)*.5)*ensembleSpacing;
       let x=lane+pose.x;
       let y=(showCrates?2.63:showTable?1.99:1.17)+.043*breath+pose.y;
+      // Fox's longer scarf can hang behind the crates with the face at the cast's eye line.
+      const fox=character.slug==='fox';
+      if(fox)y-=.11;
       let roll=.025*breath+pose.roll, yaw=(spinning?0:.08*breath)+pose.yaw, pitch=pose.pitch;
       if(character.index===0&&!picking&&!reduced){
         x+=semanticPose.x;
@@ -296,22 +305,26 @@ export function createWebGLStage(container,status) {
       }
       if(show.length>1)x=edge(x,lane-.15,lane+.15);
       const pivot=character.pivot;
-      const z=boothCam ? -2.61+(reaches ? .08 : 0)+pose.z*.45 : reaches?-.4:-.28+pose.z;
+      const z=boothCam ? -2.61+(reaches ? .08 : 0)+pose.z*.45
+        : (reaches ? -.4 : -.28+pose.z)-(fox&&showCrates ? .55 : 0);
       pivot.position.lerp(animationTarget.set(x,y,z),cameraCut||rejoining&&takeover?.previous!=null ? 1 : Math.min(1,dt*7));
       pivot.rotation.set(dampAngle(pivot.rotation.x,pitch,dt),
         character.spin(pivot.rotation.y,yaw,dt,pose.spinPhrase),dampAngle(pivot.rotation.z,roll,dt));
       pivot.scale.setScalar(takeover ? .95 : show.length>1 ? .81 : 1);
       if(character.phones)character.phones.visible=frame.headphones!==false;
+      if(character.bounds)keepClear(character.bounds,pivot,showTable?boothBounds:null,
+        showCrates?crateBounds:null,crateRack.position.y);
       return pose.move;
     });
 
-    const widthNeed=show.length>1?6.5:showCrates||showTable?6.2:4.7;
+    const widthNeed=performerViewWidth(show.length,takeover,showCrates||showTable);
     let distance=Math.max(8.2,widthNeed/(2*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*camera.aspect));
     let cameraX=0, cameraY=3.18, focusX=0, focusY=showCrates?1.85:showTable?1.5:1.2;
     const party=partyCamera(frame.cameraView,frame,camera.aspect,cameraDt,reduced);
     if(party){
       cameraX=party.x;cameraY=party.y;focusX=party.aimX;focusY=party.aimY;
       distance*=party.distance;
+      if(party.shot==='front-row'&&show.length===1&&show[0].bounds?.max.y>1.15)focusY+=.14;
     } else if(showTable&&!cinematic&&!boothCam){
       // Let the front of the cabinet clear the persistent HUD in wide views.
       const cabinetRoom=THREE.MathUtils.clamp((camera.aspect-1.10)/.42,0,1);
