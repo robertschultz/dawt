@@ -589,3 +589,75 @@ test('a held recording stays identifiable beyond the first twelve published queu
   });
   assert.deepEqual(requests(), []);
 });
+
+test('a held native overlap names its second playing deck without promising another mix', async () => {
+  const {upNext} = await import('../../webgl/src/up-next.mjs');
+  const now = Date.now();
+  const [outgoing, incoming, following] = records.map((row, index) =>
+    ({...row, title: ['Deep House', 'Smoking Mirrors', 'Beat Faster', 'Spare'][index]}));
+  const outgoingDeck = {...outgoing, deck: 1, loaded: true, playing: true, level: .083};
+  const incomingDeck = {...incoming, deck: 2, loaded: true, playing: true, level: .007};
+  const starting = {session: session.id, sessionPhase: 'takeover', current: outgoing.id, playing: true,
+    nextTrack: incoming, transitionInSeconds: 3, clock: {sampledAtUnixMs: now}};
+  const heldHandoff = {from: outgoing.id, to: incoming.id,
+    bandFade: {status: 'held', phase: 'finishing', finalAttempted: true, reason: 'private fixture'}};
+  Object.assign(session, {phase: 'takeover', active: false, startedAt: now / 1000 - 132,
+    index: 0, order: [outgoing, incoming, following], copilot: {mode: 'off'},
+    rollingQueue: {status: 'searching', term: 'fixture search'}, activeHandoff: heldHandoff,
+    telemetry: {sampledAt: now / 1000, crossfader: .437, decks: [outgoingDeck, incomingDeck]}});
+  program = starting;
+  const display = (feed, booth = feed.booth) => upNext({currentId: feed.program.current,
+    program: feed.program, queue: feed.state, booth, playing: true, now});
+  const held = await adapter.getState();
+  assert.equal(held.program.current, outgoing.id);
+  assert.deepEqual(held.state.heldHandoff, {from: outgoing.id, to: incoming.id});
+  assert.equal(held.state.handoff, null);
+  assert.equal(held.state.rolling, false);
+  assert.ok(!JSON.stringify(held.state).includes('private fixture'));
+  assert.deepEqual(display(held), {
+    upcoming: null, timingMatches: false, visible: true, state: 'held', recordingId: '',
+    label: 'Mix held · Smoking Mirrors on Deck B',
+  });
+  for (const booth of [
+    null,
+    {...held.booth, sessionId: 'previous-set'},
+    {...held.booth, sampledAt: now / 1000 - 3},
+    {...held.booth, sampledAt: now / 1000 - .5},
+    {...held.booth, boothDecks: [outgoingDeck, {...incomingDeck, id: following.id}]},
+    {...held.booth, boothDecks: [outgoingDeck, {...incomingDeck, playing: false}]},
+    {...held.booth, boothDecks: [outgoingDeck, incomingDeck, {...incomingDeck, deck: 4}]},
+  ]) {
+    assert.equal(display(held, booth).label, 'Mix held');
+  }
+
+  for (const invalidReceipt of [null, {...heldHandoff, from: incoming.id}, {...heldHandoff, to: following.id},
+    {...heldHandoff, to: 'private/path'}, {...heldHandoff, bandFade: {status: 'complete'}}]) {
+    session.activeHandoff = invalidReceipt;
+    const manual = await adapter.getState();
+    assert.equal(manual.state.heldHandoff, null);
+    assert.equal(display(manual).visible, false);
+  }
+  session.activeHandoff = null;
+  session.rollingQueue = {status: 'held', reason: 'verified-exit'};
+  assert.equal(display(await adapter.getState()).label, 'Queue on hold');
+  session.activeHandoff = heldHandoff;
+  session.rollingQueue = {status: 'searching'};
+
+  // Stage keeps the Engine as program owner, even when both transports run.
+  program = {...starting, current: incoming.id, nextTrack: following};
+  let feed = await adapter.getState();
+  assert.equal(feed.program.current, incoming.id);
+  assert.equal(display(feed).label, 'Mix held · Deep House on Deck A');
+  session.telemetry.decks = [{...outgoingDeck, playing: false}, incomingDeck];
+  feed = await adapter.getState();
+  assert.equal(feed.program.current, incoming.id);
+  assert.equal(display(feed).visible, false);
+
+  Object.assign(session, {active: true, phase: 'playing', index: 1, copilot: {mode: 'leading'}});
+  program.sessionPhase = 'playing';
+  feed = await adapter.getState();
+  assert.equal(feed.state.heldHandoff, null);
+  assert.equal(display(feed).recordingId, following.id);
+  assert.equal(display(feed).timingMatches, true);
+  assert.deepEqual(requests(), []);
+});
