@@ -11,6 +11,7 @@ import { createStageViews } from './stage-views.mjs';
 import { createStageSleeve } from './stage-sleeve.mjs';
 import { renderPixelRatio } from './render-scale.mjs';
 import { createBackToBack, createPartyCamera, performersOnStage } from './party-camera.mjs';
+import { bindDotEyes, createDotExpressionMotion } from './dot-expressions.mjs';
 const workPoses={dig:'checking the crates',prepare:'checking the next cue',mix:'lining up the handoff'};
 const feedbackMoves={spin:'turn',jump:'hop',glide:'two-step',nod:'bounce',roll:'dip'};
 const smooth = t => t*t*(3-2*t);
@@ -76,6 +77,7 @@ export function createWebGLStage(container,status) {
   scene.add(sleeve);
 
   const talkMotion=createTalkMotion();
+  const dotExpressions=createDotExpressionMotion();
   const performers=performersOnStage.map((slug,index)=>{
     const pivot=new THREE.Group(), model=new THREE.Group();
     pivot.add(model);pivot.visible=false;scene.add(pivot);
@@ -98,6 +100,7 @@ export function createWebGLStage(container,status) {
       character.bounds=box.applyMatrix4(rig.matrix);
       rig.add(body);
       cast(body);
+      if (character.index===0) character.eyeBody=body;
       character.model.add(rig);
       character.loaded=true;
       if(character.index===0){status.textContent='WebGL stage ready';status.classList.add('station-live');}
@@ -239,6 +242,11 @@ export function createWebGLStage(container,status) {
       character.pivot.visible=show.includes(character)&&character.loaded;
       if(show.includes(character))void loadPerformer(character);
     });
+    const dot=performers[0];
+    const expressions=frame.dotExpressions===true&&dot.pivot.visible&&!boothCam&&!motionPreference.matches;
+    if (expressions && dot.eyeBody && dot.setEyes===undefined) dot.setEyes=bindDotEyes(THREE,dot.eyeBody);
+    const eyes=dotExpressions(dt,expressions&&Boolean(dot.setEyes));
+    if (dot.setEyes) dot.setEyes(...eyes);
     const energetic=playing&&!reduced;
     const semanticPose=talkMotion(dt,{phase:reduced||picking?null:talkPhase,gesture:talkGesture,
       level:talkLevel,emotion:talkEmotion,side:Math.sign(crateX)||-1});

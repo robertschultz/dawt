@@ -113,6 +113,7 @@ const sceneCycle=createSceneCycle(Array.from(venue.options,option=>option.value)
 const reduceSceneMotion=matchMedia('(prefers-reduced-motion: reduce)');
 let sceneFadeTimer=null;
 const headphones = by('headphones');
+const expressions = by('dot-expressions');
 const lineup = performersOnStage.map(slug=>by('lineup-'+slug));
 let availableLineup=1, savedLineup=1;
 const lineupMask = () => lineup.reduce((mask,button,index)=>mask|(button.checked&&!button.disabled?1<<index:0),0);
@@ -128,6 +129,7 @@ for (const button of lineup) button.addEventListener('change',()=>{
 try { crateVisibility.checked=localStorage.getItem('dot.showCrates')!=='false'; } catch {}
 try { tableVisibility.checked=localStorage.getItem('dot.showTable')!=='false'; } catch {}
 try { headphones.checked=localStorage.getItem('dot.headphones')!=='false'; } catch {}
+try { expressions.checked=localStorage.getItem('dot.expressions')==='true'; } catch {}
 try {
   const saved=localStorage.getItem('dot.venue');
   if([...venue.options].some(option=>option.value===saved))venue.value=saved;
@@ -327,6 +329,9 @@ async function nativeAction(payload, reaction) {
 }
 headphones.addEventListener('change',() => {
   try { localStorage.setItem('dot.headphones',String(headphones.checked)); } catch {}
+});
+expressions.addEventListener('change',() => {
+  try { localStorage.setItem('dot.expressions',String(expressions.checked)); } catch {}
 });
 expand.hidden=!document.fullscreenEnabled;
 expand.addEventListener('click',() => {
@@ -598,6 +603,7 @@ function tick() {
     transitionIn:nextDisplay.timingMatches?frame.transitionIn:null, gesture:talk?.gesture,
   });
   const payload={...frame,venue:Number(venue.value),lineup:lineupMask(),showCrates:crateVisibility.checked,showTable:tableVisibility.checked,headphones:headphones.checked,
+    dotExpressions:expressions.checked,
     talkPhase:talk?.phase||'',talkGesture:talk?.gesture||'',talkEmotion:talk?.emotion||'',talkLevel:talk?.level||0,
     moveFeedbackId:talk?.feedback?.id??0,moveFeedbackName:talk?.feedback?.move||'',
     moveFeedbackDirection:talk?.feedback?.direction??0,
