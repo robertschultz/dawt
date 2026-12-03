@@ -138,7 +138,6 @@
 .stage[data-sleeve-enabled=true] #camera-views{background:var(--control-selection);color:#f6f1ff}
 #stream-sound[aria-pressed=false] .sound-waves,#stream-sound[aria-pressed=true] .sound-muted{display:none}
 #talk-to-dot[aria-pressed=true]{background:#542e3b;color:#ffe6ea}
-#talk-to-dot[aria-pressed=false] .talk-end,#talk-to-dot[aria-pressed=true] .talk-start{display:none}
 #talk-mute[aria-pressed=false] .mic-slash,#talk-mute[aria-pressed=true] .mic-minus{display:none}
 @media(max-width:600px){
   .studio{--panel-offset:52px}
