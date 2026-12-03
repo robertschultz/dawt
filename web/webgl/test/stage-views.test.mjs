@@ -3,6 +3,29 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createStageViews } from '../src/stage-views.mjs';
 
+test('After Dark relights the same stage and restores the selected venue on exit',()=>{
+  const scene=new THREE.Scene();
+  const fill=new THREE.DirectionalLight(0xbad0ff,.85),rim=new THREE.DirectionalLight(0xd9eaff,1.45);
+  const key=new THREE.DirectionalLight(0xfff0e3,2.35),ambient=new THREE.HemisphereLight(0xf1f2ff,0x434251,1.45);
+  const camera=new THREE.PerspectiveCamera();
+  scene.background=new THREE.Color(0xcccccc);
+  scene.fog=new THREE.FogExp2(0xcccccc,.03);
+  const views=createStageViews(THREE,scene,{visible(){}},{fill,rim,key,ambient});
+  const count=scene.children.length;
+  assert.equal(views.frameCamera(camera,{cameraView:'after-dark'},0,.05,true),camera);
+  assert.ok(key.intensity<1);
+  assert.ok(scene.background.r<.07);
+  assert.equal(scene.children.length,count);
+  scene.background=new THREE.Color(0x652f18);
+  scene.fog=new THREE.FogExp2(0x652f18,.05);
+  views.frameCamera(camera,{cameraView:'after-dark'},0,.05,true);
+  views.frameCamera(camera,{cameraView:'wide'},0,.05,true);
+  assert.equal(scene.background.getHex(),0x652f18);
+  assert.equal(scene.fog.color.getHex(),0x652f18);
+  assert.equal(key.intensity,2.35);
+  assert.equal(rim.color.getHex(),0xd9eaff);
+});
+
 test('the sleeve reuses a bounded GPU texture across covers and excludes unreadable images', t => {
   const uploads=[];
   const canvas={getContext:()=>({clearRect(){},drawImage:(...args)=>uploads.push(args)})};

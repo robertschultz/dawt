@@ -10,7 +10,7 @@ import { createBoothFurniture } from './booth-furniture.mjs';
 import { createStageViews } from './stage-views.mjs';
 import { createStageSleeve } from './stage-sleeve.mjs';
 import { renderPixelRatio } from './render-scale.mjs';
-const names = ['Dot'];
+import { createBackToBack, createPartyCamera, performersOnStage } from './party-camera.mjs';
 const workPoses={dig:'checking the crates',prepare:'checking the next cue',mix:'lining up the handoff'};
 const feedbackMoves={spin:'turn',jump:'hop',glide:'two-step',nod:'bounce',roll:'dip'};
 const smooth = t => t*t*(3-2*t);
@@ -30,7 +30,7 @@ export function createWebGLStage(container,status) {
     renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
   } catch {
     status.textContent='WebGL 2 is unavailable in this browser';
-    return {update(){},stageState(){return null;}};
+    return {update(){},stageState(){return null;},async configurePerformers(){return [];}};
   }
   renderer.toneMapping=THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure=1.12;
@@ -46,7 +46,8 @@ export function createWebGLStage(container,status) {
   scene.environmentIntensity=.65;
   room.dispose();envGenerator.dispose();
 
-  scene.add(new THREE.HemisphereLight(0xf1f2ff,0x434251,1.45));
+  const ambient=new THREE.HemisphereLight(0xf1f2ff,0x434251,1.45);
+  scene.add(ambient);
   const key=addLight(scene,0xfff0e3,2.35,[-4,7,5]);
   key.castShadow=true;
   key.shadow.mapSize.set(1536,1536);
@@ -62,7 +63,9 @@ export function createWebGLStage(container,status) {
   const loader=new GLTFLoader();
   const load=async name => (await loader.loadAsync(modelUrl(name))).scene;
   const venueRuntime=createVenueRuntime({scene,floor,load,status});
-  const stageViews=createStageViews(THREE,scene,venueRuntime,{fill,rim});
+  const stageViews=createStageViews(THREE,scene,venueRuntime,{fill,rim,key,ambient});
+  const partyCamera=createPartyCamera();
+  const backToBack=createBackToBack();
 
   const cast = object => object.traverse(item => { if(item.isMesh){item.castShadow=true;item.receiveShadow=true;} });
   booth.add(createBoothFurniture(THREE));
@@ -73,19 +76,18 @@ export function createWebGLStage(container,status) {
   scene.add(sleeve);
 
   const talkMotion=createTalkMotion();
-  const performers=names.map((name,index)=>{
+  const performers=performersOnStage.map((slug,index)=>{
     const pivot=new THREE.Group(), model=new THREE.Group();
     pivot.add(model);pivot.visible=false;scene.add(pivot);
-    const character={name,index,pivot,model,loaded:false,available:true,phones:null,motion:'bounce',
+    const name=slug[0].toUpperCase()+slug.slice(1);
+    const character={slug,name,index,pivot,model,loaded:false,available:index===0,phones:null,motion:'bounce',
       bounds:null,screenBounds:new THREE.Box2(),
       dance:createChoreography({index}),spin:createSpinMotion()};
     return character;
   });
-  async function loadPerformer(character) {
-    if(character.loaded || character.pending || !character.available)return;
-    character.pending=true;
+  async function loadCharacter(character) {
     try{
-      const slug=character.name.toLowerCase();
+      const {slug}=character;
       const body=await load(slug);
       const box=new THREE.Box3().setFromObject(body);
       const center=box.getCenter(new THREE.Vector3());
@@ -97,7 +99,8 @@ export function createWebGLStage(container,status) {
       rig.add(body);
       cast(body);
       character.model.add(rig);
-      character.loaded=true;status.textContent='WebGL stage ready';status.classList.add('station-live');
+      character.loaded=true;
+      if(character.index===0){status.textContent='WebGL stage ready';status.classList.add('station-live');}
       load(slug+'-headphones').then(phones=>{
         character.bounds.union(new THREE.Box3().setFromObject(phones).applyMatrix4(rig.matrix));
         cast(phones);rig.add(phones);character.phones=phones;
@@ -105,12 +108,25 @@ export function createWebGLStage(container,status) {
     }catch{
       character.available=false;
       if(character.index===0)status.textContent='The Dot model could not load';
-    }finally{character.pending=false;}
+    }
+  }
+
+  function loadPerformer(character) {
+    if(character.loaded||!character.available)return;
+    return character.pending??=loadCharacter(character);
+  }
+
+  async function configurePerformers(slugs) {
+    for(const character of performers.slice(1))character.available=slugs.includes(character.slug);
+    await Promise.all(performers.map(loadPerformer));
+    return performers.filter(character=>character.available&&character.loaded).map(character=>character.slug);
   }
 
   let mode=-1;
 
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
+  let reduced=motionPreference.matches;
+  motionPreference.addEventListener('change',event=>{reduced=event.matches;});
   const position=new THREE.Vector3(0,3.3,9.3);
   const focus=new THREE.Vector3(0,1.65,0);
   const look=new THREE.Vector3();
@@ -124,6 +140,7 @@ export function createWebGLStage(container,status) {
   let lost=false;
   let previousOverhead=false;
   let renderedStage=null;
+  const takeoverCast=[];
   let musicLevel=0, feedbackId=0;
   const preferences=new Map();
   try {
@@ -165,6 +182,7 @@ export function createWebGLStage(container,status) {
     requestAnimationFrame(draw);
     const frameMs=now-previous;
     const dt=edge(frameMs/1000,0,.05);
+    const cameraDt=edge(frameMs/1000,0,.20);
     previous=now;
     if(lost||document.hidden)return;
     if(sampleAt===null)sampleAt=now;
@@ -174,7 +192,7 @@ export function createWebGLStage(container,status) {
     const cameraCut=Boolean(boothCam)!==previousOverhead;
     previousOverhead=Boolean(boothCam);
     musicLevel=THREE.MathUtils.lerp(musicLevel,playing?edge(frame.level||0,0,1):0,1-Math.exp(-dt*7));
-    const renderCamera=stageViews.frameCamera(camera,frame,seconds,dt,reduced);
+    const renderCamera=stageViews.frameCamera(camera,frame,seconds,dt,reduced,musicLevel,cameraDt);
     venueRuntime.update(reduced?0:seconds,reduced?0:musicLevel);
     if(frame.moveFeedbackId&&frame.moveFeedbackId!==feedbackId){
       feedbackId=frame.moveFeedbackId;
@@ -191,7 +209,13 @@ export function createWebGLStage(container,status) {
     crateRack.visible=showCrates;crateRack.position.y=showTable?0:-.88;
     const age=(now-selectedAt)/1000;
     const sleeveShow=frame.sleeveShow;
-    const sleevePicking=Boolean(sleeveShow&&(frame.lineup&1));
+    const wantsTakeover=frame.cameraView==='back-to-back';
+    takeoverCast.length=0;
+    if(wantsTakeover)for(const person of performers){
+      if(person.available&&person.loaded)takeoverCast.push(person.index);
+    }
+    const takeover=backToBack(wantsTakeover,takeoverCast,frame,cameraDt,reduced);
+    const sleevePicking=Boolean(sleeveShow&&(takeover||(frame.lineup&1)));
     const picking=showCrates&&(sleevePicking||age>=0&&age<2.15);
     const selection=sleevePicking?sleeveShow.track.id:target;
     const crateIndex=selection?[...selection].reduce((sum,char)=>(sum+char.charCodeAt(0))%4,0):0;
@@ -208,7 +232,9 @@ export function createWebGLStage(container,status) {
       }
     }
 
-    const show=performers.filter(character=>Boolean(frame.lineup & 1<<character.index)&&character.available);
+    const show=performers.filter(character=>character.available&&(takeover
+      ? character.index===takeover.current||character.index===takeover.previous
+      : Boolean(frame.lineup & 1<<character.index)));
     performers.forEach(character=>{
       character.pivot.visible=show.includes(character)&&character.loaded;
       if(show.includes(character))void loadPerformer(character);
@@ -219,8 +245,8 @@ export function createWebGLStage(container,status) {
     let dotPose='';
     let dotDancing=false;
     danceCast(show,(character,index,avoid,rejoining)=>{
-      const lead=character.index===0;
-      const reacts=lead&&['hearing','working','speaking'].includes(talkPhase);
+      const lead=character.index===(takeover?.current??0);
+      const reacts=character.index===0&&['hearing','working','speaking'].includes(talkPhase);
       const reaches=lead&&picking;
       const pose=character.dance(beatClock,{
         playing:energetic,blocked:reacts||reaches,rejoining,genre:frame.currentGenre,bpm:frame.bpm,
@@ -231,14 +257,15 @@ export function createWebGLStage(container,status) {
       });
       if(pose.move!=='idle')character.motion=pose.move;
       const spinning=pose.spinPhrase!==null;
-      if(lead){
+      if(character.index===0){
         dotDancing=pose.move!=='idle';
         dotPose=reaches?'lifting a record':reacts?({speaking:'speaking',working:workPoses[talkGesture]||'considering the request',hearing:'listening'}[talkPhase])
           : dotDancing?`doing a ${pose.move.replaceAll('-',' ')} move`:'hovering';
       }
       const gap=show.length>1?1.92:0;
       const breath=Math.sin(seconds*2+character.index*.63);
-      const lane=(index-(show.length-1)*.5)*gap;
+      const swapProgress=takeover?smooth(takeover.travel):1;
+      const lane=takeover?(lead?2.55*(1-swapProgress):-2.55*swapProgress):(index-(show.length-1)*.5)*gap;
       let x=lane+pose.x;
       let y=(showCrates?2.63:showTable?1.99:1.17)+.043*breath+pose.y;
       let roll=.025*breath+pose.roll, yaw=(spinning?0:.08*breath)+pose.yaw, pitch=pose.pitch;
@@ -249,7 +276,7 @@ export function createWebGLStage(container,status) {
         if(!spinning)yaw+=semanticPose.yaw;
         roll+=semanticPose.roll;
       }
-      if(lead&&picking){
+      if(lead&&picking&&takeover?.previous==null){
         const reach=reduced?0:sleevePicking?sleeveShow.lift:Math.sin(Math.PI*age/2.15);
         const side=Math.sign(crateX);
         const reachX=sleevePicking?sleeve?.position.x??crateX:crateX;
@@ -262,10 +289,10 @@ export function createWebGLStage(container,status) {
       if(show.length>1)x=edge(x,lane-.15,lane+.15);
       const pivot=character.pivot;
       const z=boothCam ? -2.61+(reaches ? .08 : 0)+pose.z*.45 : reaches?-.4:-.28+pose.z;
-      pivot.position.lerp(animationTarget.set(x,y,z),cameraCut ? 1 : Math.min(1,dt*7));
+      pivot.position.lerp(animationTarget.set(x,y,z),cameraCut||rejoining&&takeover?.previous!=null ? 1 : Math.min(1,dt*7));
       pivot.rotation.set(dampAngle(pivot.rotation.x,pitch,dt),
         character.spin(pivot.rotation.y,yaw,dt,pose.spinPhrase),dampAngle(pivot.rotation.z,roll,dt));
-      pivot.scale.setScalar(show.length>1?.81:1);
+      pivot.scale.setScalar(takeover ? .95 : show.length>1 ? .81 : 1);
       if(character.phones)character.phones.visible=frame.headphones!==false;
       return pose.move;
     });
@@ -273,7 +300,11 @@ export function createWebGLStage(container,status) {
     const widthNeed=show.length>1?6.5:showCrates||showTable?6.2:4.7;
     let distance=Math.max(8.2,widthNeed/(2*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*camera.aspect));
     let cameraX=0, cameraY=3.18, focusX=0, focusY=showCrates?1.85:showTable?1.5:1.2;
-    if(showTable&&!cinematic&&!boothCam){
+    const party=partyCamera(frame.cameraView,frame,camera.aspect,cameraDt,reduced);
+    if(party){
+      cameraX=party.x;cameraY=party.y;focusX=party.aimX;focusY=party.aimY;
+      distance*=party.distance;
+    } else if(showTable&&!cinematic&&!boothCam){
       // Let the front of the cabinet clear the persistent HUD in wide views.
       const cabinetRoom=THREE.MathUtils.clamp((camera.aspect-1.10)/.42,0,1);
       distance*=1+.17*cabinetRoom;
@@ -296,8 +327,9 @@ export function createWebGLStage(container,status) {
       focusY+=(camera.aspect>=1 ? .12 : .54)*emphasis;
     }
     if(mode===20)distance*=1.15;
-    position.lerp(animationTarget.set(cameraX,cameraY,distance),Math.min(1,dt*2.75));
-    focus.lerp(animationTarget.set(focusX,focusY,0),Math.min(1,dt*3.2));
+    const moveDt=party?cameraDt:dt;
+    position.lerp(animationTarget.set(cameraX,cameraY,distance),Math.min(1,moveDt*2.75));
+    focus.lerp(animationTarget.set(focusX,focusY,0),Math.min(1,moveDt*3.2));
     camera.position.copy(position);look.copy(focus);camera.lookAt(look);
     if(sleeve?.visible&&!boothCam){
       camera.updateMatrixWorld();
@@ -309,7 +341,8 @@ export function createWebGLStage(container,status) {
     renderer.render(scene,renderCamera);
     renderedStage={venueIndex:mode,pose:dotPose,dancing:dotDancing,
       lineup:show.filter(character=>character.pivot.visible).reduce((mask,character)=>mask|(1<<character.index),0),
-      headphones:Boolean(performers[0].phones?.visible),crates:crateRack.visible,table:booth.visible,cinematic:Boolean(cinematic)};
+      headphones:Boolean(performers[0].phones?.visible),crates:crateRack.visible,table:booth.visible,cinematic:Boolean(cinematic),
+      cameraShot:party?.shot??frame.cameraView??'wide',performer:takeover?performers[takeover.current].name:null};
     if(now>sampleAt){
       collected++;
       longestFrameMs=Math.max(longestFrameMs,frameMs);
@@ -329,6 +362,7 @@ export function createWebGLStage(container,status) {
   void loadPerformer(performers[0]);
   requestAnimationFrame(draw);
   return {
+    configurePerformers,
     update(next){frame=next;},
     stageState(){return lost||document.hidden ? null : renderedStage;},
   };

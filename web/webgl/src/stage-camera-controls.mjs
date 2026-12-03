@@ -9,6 +9,8 @@ const setText = (element,text) => {
 export function bindStageCameraControls(stage,canExit) {
   const by = id => stage.querySelector('#'+id);
   const panel = by('camera-panel');
+  const backToBack = by('back-to-back-option');
+  const cameraChoices = new Map(Array.from(panel.querySelectorAll('input[name="stage-camera"]'),input=>[input.value,input]));
   const toggle = by('sleeve-show-toggle');
   const figure = by('sleeve-show');
   const captionTitle = by('sleeve-title');
@@ -35,9 +37,11 @@ export function bindStageCameraControls(stage,canExit) {
   });
 
   function setCamera(value) {
+    const choice=cameraChoices.get(value);
+    if(!choice||choice.disabled)return;
     camera = value;
     stage.dataset.camera = value;
-    panel.querySelector('input[value="'+value+'"]').checked = true;
+    choice.checked = true;
   }
   setCamera(camera);
   panel.addEventListener('change',event => {
@@ -99,10 +103,17 @@ export function bindStageCameraControls(stage,canExit) {
       }
     }
     return {
-      boothCam:overhead, boothCamState:booth, cinematic:camera === 'cinematic',
+      boothCam:overhead, boothCamState:booth, cinematic:camera === 'cinematic',cameraView:camera,
       sleeveShow:selected && asset ? {...selected,...asset} : null,
     };
   }
 
-  return {update};
+  function setBackToBackAvailable(available) {
+    const choice=cameraChoices.get('back-to-back');
+    if(!available&&camera==='back-to-back')setCamera('wide');
+    choice.disabled=!available;
+    backToBack.hidden=!available;
+  }
+
+  return {update,setBackToBackAvailable};
 }

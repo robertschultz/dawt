@@ -12,6 +12,8 @@ import { upNext } from './up-next.mjs';
 import { PROGRAM_MAX_AGE_MS, programSample, programTransport } from '../../src/program-clock.mjs';
 import { installVenueOptions } from './venue-catalog.mjs';
 import { bindStageCameraControls } from './stage-camera-controls.mjs';
+import { performersOnStage } from './party-camera.mjs';
+import { createSceneCycle } from './scene-cycle.mjs';
 const clamp = (value,min,max) => Math.max(min,Math.min(value,max));
 function clockText(seconds) {
   const whole=Math.floor(seconds);
@@ -106,20 +108,22 @@ const virtualDJIdeas = by('virtualdj-ideas');
 const venue = by('venue');
 installVenueOptions(venue);
 const venueNames = new Map(Array.from(venue.options,option=>[Number(option.value),option.textContent]));
+const sceneOptions=by('cycle-scenes');
+const sceneCycle=createSceneCycle(Array.from(venue.options,option=>option.value));
+const reduceSceneMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let sceneFadeTimer=null;
 const headphones = by('headphones');
-const lineup = ['lineup-dot'].map(by);
-const lineupMask = () => lineup.reduce((mask,button,index)=>mask|(button.checked?1<<index:0),0);
+const lineup = performersOnStage.map(slug=>by('lineup-'+slug));
+let availableLineup=1, savedLineup=1;
+const lineupMask = () => lineup.reduce((mask,button,index)=>mask|(button.checked&&!button.disabled?1<<index:0),0);
 try {
   const saved = localStorage.getItem('dot.lineup');
-  if (/^(?:[0-9]|1[0-5])$/.test(saved ?? '')) {
-    const mask = Number(saved) & 1;
-    const visible = mask || (Number(saved) ? 1 : 0);
-    lineup.forEach((button,index)=>{ button.checked=Boolean(visible & (1<<index)); });
-    if (visible !== Number(saved)) localStorage.setItem('dot.lineup',String(visible));
-  }
+  if (/^(?:[0-9]|1[0-5])$/.test(saved ?? ''))savedLineup=Number(saved);
 } catch {}
+lineup[0].checked=Boolean(savedLineup);
 for (const button of lineup) button.addEventListener('change',()=>{
-  try { localStorage.setItem('dot.lineup',String(lineupMask())); } catch {}
+  savedLineup=(savedLineup&~availableLineup)|lineupMask();
+  try { localStorage.setItem('dot.lineup',String(savedLineup)); } catch {}
 });
 try { crateVisibility.checked=localStorage.getItem('dot.showCrates')!=='false'; } catch {}
 try { tableVisibility.checked=localStorage.getItem('dot.showTable')!=='false'; } catch {}
@@ -127,7 +131,22 @@ try { headphones.checked=localStorage.getItem('dot.headphones')!=='false'; } cat
 try {
   const saved=localStorage.getItem('dot.venue');
   if([...venue.options].some(option=>option.value===saved))venue.value=saved;
+  sceneOptions.checked=localStorage.getItem('dot.cycleScenes')==='true';
 } catch {}
+function resetSceneCycle(){
+  if(sceneFadeTimer!==null){
+    clearTimeout(sceneFadeTimer);
+    sceneFadeTimer=null;
+    delete stage.dataset.sceneFade;
+  }
+  sceneCycle.schedule(performance.now(),sceneOptions.checked&&!document.hidden);
+}
+sceneOptions.addEventListener('change',()=>{
+  try {localStorage.setItem('dot.cycleScenes',String(sceneOptions.checked));} catch {}
+  resetSceneCycle();
+});
+document.addEventListener('visibilitychange',resetSceneCycle);
+resetSceneCycle();
 let queueRenderKey = '';
 let busy = false;
 let mutationRevision = 0;
@@ -141,6 +160,18 @@ let nextPollAt = 0;
 
 
 const world=createWebGLStage(by('world'),status);
+void fetch('/health',{signal:AbortSignal.timeout(5000)}).then(response=>response.ok?response.json():null).then(async health=>{
+  const slugs=Array.isArray(health?.performers)?performersOnStage.filter(slug=>health.performers.includes(slug)):['dot'];
+  const ready=await world.configurePerformers(slugs);
+  availableLineup=performersOnStage.reduce((mask,slug,index)=>mask|(ready.includes(slug)?1<<index:0),1);
+  const visible=(savedLineup&availableLineup)||(savedLineup?1:0);
+  lineup.forEach((button,index)=>{
+    button.checked=Boolean(visible&(1<<index));
+    button.disabled=!(availableLineup&(1<<index));
+    button.closest('label').hidden=button.disabled;
+  });
+  cameraControls.setBackToBackAvailable(ready.length>1);
+}).catch(()=>{});
 function streamAudio(audible,{claim=false}={}) {
   hearStream=audible;
   if(audible)nativeOutput.start({claim}).then(available=>{
@@ -178,6 +209,7 @@ tableVisibility.addEventListener('change',()=>{
   try { localStorage.setItem('dot.showTable',String(tableVisibility.checked)); } catch {}
 });
 venue.addEventListener('change',()=>{
+  resetSceneCycle();
   try { localStorage.setItem('dot.venue',venue.value); } catch {}
 });
 by('booth-controls').addEventListener('click',()=>boothPanel.showModal());
@@ -528,10 +560,30 @@ function renderActivityHistory() {
   while(activityHistoryList.children.length>nodes.length)activityHistoryList.lastElementChild.remove();
 }
 
+function sceneCycleBlocked(frame) {
+  return document.hidden||frame.mixing||(frame.playing&&frame.transitionIn!==null&&frame.transitionIn<7)||
+    boothPanel.open||chatPanel.matches(':popover-open')||activityPanel.matches(':popover-open')||
+    by('camera-panel').matches(':popover-open');
+}
+
+function cycleScene(clock,frame) {
+  if(!sceneOptions.checked)return;
+  const next=sceneCycle.next(clock,venue.value,sceneCycleBlocked(frame));
+  if(next===null)return;
+  const switchScene=()=>{
+    if(sceneOptions.checked&&!sceneCycleBlocked(liveFrame()))venue.value=next;
+    resetSceneCycle();
+  };
+  if(reduceSceneMotion.matches){switchScene();return;}
+  stage.dataset.sceneFade='';
+  sceneFadeTimer=setTimeout(switchScene,180);
+}
+
 function tick() {
   const clock=performance.now();
   if(clock>=nextPollAt){nextPollAt=clock+400;void pollNative();}
   const frame=liveFrame();
+  cycleScene(clock,frame);
   frame.level=getNativeLevel();
   if(hearStream&&usingNativeOutput)syncStreamAudioControls();
   const nextDisplay=upNext({currentId:frame.currentRecord,program:follow?.program,
