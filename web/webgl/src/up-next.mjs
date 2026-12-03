@@ -1,4 +1,5 @@
 import { displayTrackTitle } from './display-track-title.mjs';
+import { PROGRAM_MAX_AGE_MS } from '../../src/program-clock.mjs';
 
 const labels = {
   preparing: 'Preparing the next track',
@@ -14,7 +15,31 @@ const labels = {
 const searchInProgress = status => ['queued', 'searching', 'reading'].includes(status);
 const isOpening = state => state === 'finding-opening' || state === 'loading-opening';
 
-export function upNext({ currentId, program, queue, playing, paused }) {
+function heldOverlap({ currentId, program, queue, booth, now, pair }) {
+  const sample = booth?.sampledAt;
+  if (booth?.sessionId !== queue.id ||
+    !Number.isFinite(sample) || Math.abs(now - sample * 1000) >= PROGRAM_MAX_AGE_MS ||
+    sample * 1000 + 1 < program.clock.sampledAtUnixMs || !Array.isArray(booth.boothDecks)) return '';
+
+  const rows = booth.boothDecks;
+  const playingDeck = id => {
+    const matches = rows.filter(row => row?.id === id);
+    const row = matches[0];
+    return matches.length === 1 && row.loaded === true && row.playing === true &&
+      !row.unavailable && !row.standby && [1, 2, 3, 4].includes(row.deck) &&
+      rows.filter(other => other?.deck === row.deck).length === 1 ? row : null;
+  };
+  const outgoingDeck = playingDeck(pair.from);
+  const incomingDeck = playingDeck(pair.to);
+  if (!outgoingDeck || !incomingDeck) return '';
+
+  const other = currentId === pair.from ? incomingDeck : outgoingDeck;
+  const title = displayTrackTitle(other.title || queue.order?.find(row => row.id === other.id)?.title);
+  const deck = `Deck ${'ABCD'[other.deck - 1]}`;
+  return title ? `Mix held · ${title} on ${deck}` : `Mix held · ${deck} also playing`;
+}
+
+export function upNext({ currentId, program, queue, booth, playing, paused, now = Date.now() }) {
   const sampledAt = program?.clock?.sampledAtUnixMs;
   const sameSession = Boolean(queue?.id && program?.session === queue.id);
   // Engine instance IDs survive set restarts. A program sample must belong
@@ -42,6 +67,11 @@ export function upNext({ currentId, program, queue, playing, paused }) {
   const matchingTakeover = sameSession && playing && !paused && queue.active === false &&
     queue.phase === 'takeover' && program.sessionPhase === queue.phase &&
     currentId && currentId === program.current;
+  const pair = queue?.heldHandoff;
+  const exactHeldRun = matchingTakeover && sameRun && queue.handoffHeld === true &&
+    pair?.from && pair.to && pair.from !== pair.to && (currentId === pair.from || currentId === pair.to);
+  const overlap = exactHeldRun ? heldOverlap({ currentId, program, queue, booth, now, pair }) : '';
+  const handoffHold = exactHeldRun && (currentId === pair.from || overlap);
   const verifiedHold = matchingTakeover && sameRun && queue.rolling?.status === 'held' &&
     queue.rolling.reason === 'verified-exit' && currentId === queue.rolling.currentId;
   // A held opener can be the exact playing record before the Engine
@@ -56,7 +86,7 @@ export function upNext({ currentId, program, queue, playing, paused }) {
   // without attributing this playback to a particular request.
   const legacyHold = guardedOpening && order.length === 1 &&
     startup.openingId === undefined && startup.requestedAt === undefined;
-  let state = verifiedHold || openingHold || legacyHold ? 'held' : 'hidden';
+  let state = handoffHold || verifiedHold || openingHold || legacyHold ? 'held' : 'hidden';
   if (upcoming) state = 'committed';
   else if (queue?.active && !queue.playbackBlock && queue.phase === 'discovering' &&
     queue.search?.opening === true && searchInProgress(queue.search.status)) state = 'finding-opening';
@@ -77,6 +107,7 @@ export function upNext({ currentId, program, queue, playing, paused }) {
   return {
     upcoming, timingMatches, visible: state !== 'hidden', state, recordingId: upcoming?.id || '',
     label: upcoming ? [displayTrackTitle(upcoming.title), upcoming.artist].filter(Boolean).join(' · ')
+      : handoffHold ? overlap || 'Mix held'
       : openingHold ? 'Queue on hold · Check VirtualDJ' : labels[state] || '',
   };
 }

@@ -157,6 +157,12 @@ function publicState(session){
     event.kind==='queue'&&event.reason==='verified-exit'&&event.text===session.message);
   const holdDetail=activityText(holdEvent?.text,320).trim();
   const index=session.index;
+  const handoff=session.activeHandoff;
+  const validHandoffPair=trackId(handoff?.from)&&trackId(handoff?.to)&&handoff.from!==handoff.to;
+  const heldHandoff=session.active===false&&session.phase==='takeover'&&control?.mode==='off'&&
+    handoff?.bandFade?.status==='held'&&validHandoffPair&&Number.isInteger(index)&&index>=0&&
+    session.order?.[index]?.id===handoff.from&&session.order?.[index+1]?.id===handoff.to
+      ? {from:handoff.from,to:handoff.to} : null;
   const offset=session.active&&Number.isInteger(index) ? Math.max(0,index-2) : 0;
   const staged=session.queuedUpdate;
   const transition=session.active&&Number.isInteger(index)&&index>=0
@@ -175,6 +181,7 @@ function publicState(session){
     playlist:session.playlistAvailable===true?publicPlaylist(session.playlist):null,
     handoff:session.phase==='mixing'&&trackId(session.activeHandoff?.from)&&trackId(session.activeHandoff?.to)
       ? {from:session.activeHandoff.from,to:session.activeHandoff.to} : null,
+    heldHandoff,
     blendFrom:session.phase==='mixing' ? activityText(session.order?.[index]?.title,120) : '',
     blendTitle:session.phase==='mixing' ? activityText(session.order?.find(t=>t.id===session.activeHandoff?.to)?.title ||
       session.order?.[index+1]?.title,120) : '',
