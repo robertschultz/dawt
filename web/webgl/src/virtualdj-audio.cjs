@@ -48,6 +48,7 @@ function createVirtualDJAudio(port,{input,clock=()=>performance.now(),wallClock=
   let lastSignal=-Infinity;
   let previousPermitEnd=-Infinity;
   let physicalRoute=null;
+  let statusReadback=null;
   let statusProbe=null;
   let probeNumber=0;
   let awaitingMute=null;
@@ -82,7 +83,10 @@ function createVirtualDJAudio(port,{input,clock=()=>performance.now(),wallClock=
 
   function witness(mode,source,probe,now,readOnly=false) {
     if(physicalRoute&&probe.number<physicalRoute.number)return;
-    physicalRoute={mode,source,number:probe.number,readAt:now,readOnly,expires:now+ROUTE_STATUS_MAX_AGE_MS};
+    physicalRoute={mode,source,number:probe.number,readAt:now,expires:now+ROUTE_STATUS_MAX_AGE_MS};
+    // A mute acknowledgement can confirm a permit but cannot refresh independent meter evidence.
+    if(readOnly)statusReadback=physicalRoute;
+    else if(statusReadback?.mode!==mode||!sameSource(statusReadback.source,source))statusReadback=null;
     if(owner?.permitEnd>now&&probe.number>owner.permitNumber&&(mode==='device'||!sameSource(source,capture)))
       revoke(now,probe.number);
   }
@@ -146,11 +150,11 @@ function createVirtualDJAudio(port,{input,clock=()=>performance.now(),wallClock=
   }
 
   function meterRoute(now) {
-    if(!physicalRoute?.readOnly||physicalRoute.expires<=now||physicalRoute.number<=capture.observedAfter
-      ||!sameSource(capture,physicalRoute.source))return null;
-    const muteUnresolved=retryFence&&(now<retryFence.replyBy+NATIVE_LEASE_MS||physicalRoute.number<=retryFence.number);
-    if(physicalRoute.mode==='device'&&(owner||awaitingMute||muteUnresolved))return null;
-    return physicalRoute;
+    const route=statusReadback;
+    if(!route||route.expires<=now||route.number<=capture.observedAfter||!sameSource(capture,route.source))return null;
+    const muteUnresolved=retryFence&&(now<retryFence.replyBy+NATIVE_LEASE_MS||route.number<=retryFence.number);
+    if(route.mode==='device'&&(owner||awaitingMute||muteUnresolved))return null;
+    return route;
   }
 
   input.on('error',error=>console.error('DOT_AUDIO_RELAY',error.message));
