@@ -83,6 +83,8 @@ const mix = by('mix');
 const freshSet=by('fresh-set');
 const playlistPanel=by('playlist-panel');
 const playlistPath=by('playlist-path');
+const playlistOrder=by('playlist-order');
+const playlistOrderOption=by('playlist-order-option');
 const playlistLoad=by('playlist-load-button');
 const playlistStart=by('playlist-start');
 const playlistSelection=by('playlist-selection');
@@ -96,6 +98,7 @@ let liveLibrary = [];
 let nativeState = null;
 let nativeError = '';
 let playlistActionError='';
+let lastPlaylistPreviewId;
 let nativeErrorAt = -Infinity;
 let nativeKey = '';
 let soundPreference=null;
@@ -278,8 +281,9 @@ by('playlist-load').addEventListener('submit',event=>{
   event.preventDefault();
   if(!nativeState||playlistLoad.disabled||!playlistPath.value.trim())return;
   const {id:sessionId,startedAt=null,planId,queueTotal}=nativeState;
+  const order=playlistOrderOption.hidden?{}:{orderMode:playlistOrder.value};
   void nativeAction({action:'playlist-load',path:playlistPath.value.trim(),
-    expected:{sessionId,startedAt,planId,queueTotal}});
+    expected:{sessionId,startedAt,planId,queueTotal},...order});
 });
 playlistPath.addEventListener('input',()=>{
   if(playlistActionError){
@@ -287,6 +291,7 @@ playlistPath.addEventListener('input',()=>{
     updateButtons();
   }
 });
+playlistOrder.addEventListener('change',()=>{playlistActionError='';updateButtons();});
 playlistStart.addEventListener('click',()=>{
   if(!nativeState?.playlist||playlistStart.disabled)return;
   if(soundPreference===true)streamAudio(true);
@@ -412,16 +417,25 @@ function updateButtons() {
   mix.title=mix.disabled?'Hyphy Engine enables early mixing when the next deck is cued.':'Mix into the next record';
   const playlist=nativeState?.playlist;
   const loading=playlist?.status==='loading'||operation?.name==='playlist-load';
+  const supportsShuffle=nativeState?.playlistOrderModes?.includes('smart-shuffle')===true;
+  const orderMode=playlist?.orderMode??'saved';
+  if(playlist?.status==='ready'&&lastPlaylistPreviewId!==playlist.id){
+    lastPlaylistPreviewId=playlist.id;
+    playlistOrder.value=orderMode;
+  }
+  const orderChanged=supportsShuffle&&playlist?.status==='ready'&&orderMode!==playlistOrder.value;
+  setHidden(playlistOrderOption,!supportsShuffle);
+  playlistOrder.disabled=busy||running||loading||!nativeState?.connected;
   setHidden(playlistPanel,nativeState?.playlistAvailable!==true);
   setHidden(playlistSelection,!playlist?.name);
   playlistLoad.disabled=busy||running||loading||!nativeState?.connected;
   playlistLoad.textContent=loading?'Loading…':'Load playlist';
-  playlistStart.disabled=busy||running||loading||!nativeState?.connected||playlist?.status!=='ready';
+  playlistStart.disabled=busy||running||loading||!nativeState?.connected||playlist?.status!=='ready'||orderChanged;
   setText(by('playlist-name'),playlist?.name||'');
   setText(by('playlist-position'),playlist?.count>0 ? (playlist.position>0 ?
-    `Track ${playlist.position} of ${playlist.count}` : `${playlist.count} tracks in playlist order`) : '');
+    `Track ${playlist.position} of ${playlist.count}` : `${playlist.count} tracks · ${orderMode==='smart-shuffle'?'Smart Shuffle':'Saved order'}`) : '');
   const detail=loading?'Reading the saved playlist…':operation?.name==='playlist-start'?'Preparing Deck A…':
-    playlistActionError||playlist?.message;
+    playlistActionError||(orderChanged?'Load the playlist to apply the new order.':playlist?.message);
   setText(playlistStatus,detail||'');
   setHidden(playlistStatus,!detail);
   renderQueue();

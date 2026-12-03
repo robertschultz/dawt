@@ -6,6 +6,7 @@ const MAX_RESPONSE=3_000_000;
 const LIVE_SESSION='/api/set-session?view=live';
 const MIX_CADENCES=['measured','test-30','test-60'];
 const PLAYLIST_STATUSES=['loading','ready','playing','completed','stopped','error'];
+const PLAYLIST_ORDER_MODES=['saved','smart-shuffle'];
 let statusRequest;
 let activityRequest;
 let mutation=false;
@@ -123,12 +124,17 @@ function playbackBlock(session){
   if(decks.length===1)return {title,detail:`Afterhours found a different recording on spare deck ${decks[0]}. Check that deck in VirtualDJ before restarting.`};
   return {title,detail:'Afterhours found different recordings on spare decks C and D. Check those decks in VirtualDJ before restarting.'};
 }
+function playlistOrderModes(session){
+  return session.playlistAvailable===true&&Array.isArray(session.playlistOrderModes)
+    ? PLAYLIST_ORDER_MODES.filter(mode=>session.playlistOrderModes.includes(mode)) : [];
+}
 function publicPlaylist(value){
   if(!value||typeof value.id!=='string'||!value.id||value.id.length>80||
     !PLAYLIST_STATUSES.includes(value.status))return null;
   const count=Number.isSafeInteger(value.count)&&value.count>=0?value.count:0;
   const position=Number.isSafeInteger(value.position)&&value.position>0&&value.position<=count?value.position:0;
   return {id:value.id,name:activityText(value.name,150),status:value.status,count,position,ownsQueue:value.ownsQueue===true,
+    orderMode:value.orderMode==='smart-shuffle'?'smart-shuffle':'saved',
     message:activityText(value.message,240)};
 }
 function queueExpectation(session){
@@ -160,6 +166,7 @@ function publicState(session){
       ? (session.entryCadence||[]) : null,
     virtualDJIdeas:session.virtualDJIdeasAvailable===true ? {enabled:session.useVirtualDJIdeas===true} : null,
     playlistAvailable:session.playlistAvailable===true,
+    playlistOrderModes:playlistOrderModes(session),
     playlistOwnsQueue:session.playlistOwnsQueue===true||session.playlist?.ownsQueue===true,
     playlist:session.playlistAvailable===true?publicPlaylist(session.playlist):null,
     handoff:session.phase==='mixing'&&trackId(session.activeHandoff?.from)&&trackId(session.activeHandoff?.to)
@@ -282,7 +289,12 @@ async function run(input) {
         const expected=queueExpectation(current);
         if(!input.expected||Object.keys(expected).some(key=>input.expected[key]!==expected[key]))
           throw refused('The queue changed. Check the booth before loading this playlist.');
-        return publicState(await post('/api/set-session',{action:'playlist-load',path,expected}));
+        const orderMode=input.orderMode??'saved';
+        if(!PLAYLIST_ORDER_MODES.includes(orderMode))throw Error('Choose saved order or Smart Shuffle.');
+        if(orderMode==='smart-shuffle'&&!playlistOrderModes(current).includes(orderMode))
+          throw refused('Update Afterhours to use Smart Shuffle.');
+        const order=orderMode==='smart-shuffle'?{orderMode}:{};
+        return publicState(await post('/api/set-session',{action:'playlist-load',path,expected,...order}));
       }
       const playlist=publicPlaylist(current.playlist);
       if(playlist?.status!=='ready'||input.expected?.sessionId!==current.id||input.expected?.playlistId!==playlist.id)

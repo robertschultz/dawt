@@ -100,7 +100,7 @@ test('saved playlists load and play through two exact Engine requests', async ()
   const loaded=await adapter.run({action:'playlist-load',path:' '+path+' ',
     expected:{sessionId:'fixture',startedAt:null,planId:null,queueTotal:2}});
   assert.deepEqual(loaded.playlist,{id:'playlist-fixture',name:'Winter Test',status:'ready',count:34,
-    position:0,ownsQueue:false,message:'Playlist is ready.'});
+    position:0,ownsQueue:false,orderMode:'saved',message:'Playlist is ready.'});
   assert.equal(loaded.playlistOwnsQueue,false);
   await adapter.run({action:'playlist-start',expected:{sessionId:'fixture',playlistId:'playlist-fixture'}});
   assert.deepEqual(requests(),[
@@ -109,6 +109,22 @@ test('saved playlists load and play through two exact Engine requests', async ()
     ['/api/set-session',{action:'playlist-start',expected:{sessionId:'fixture',playlistId:'playlist-fixture'}}],
   ]);
   assert.ok(calls.every(call=>call[2]===token));
+});
+
+test('Smart Shuffle only forwards a supported order on a scoped playlist load', async () => {
+  const load={action:'playlist-load',path:'beatport:/Mix Fixture',orderMode:'smart-shuffle',
+    expected:{sessionId:'fixture',startedAt:null,planId:null,queueTotal:2}};
+  session.playlistAvailable=true;
+  await assert.rejects(adapter.run(load),{status:409});
+  assert.equal(calls.length,0);
+  session.playlistOrderModes=['saved','smart-shuffle','unknown-mode'];
+  session.playlist={id:'shuffled-fixture',name:'Mix Fixture',status:'ready',count:2,orderMode:'smart-shuffle'};
+  const loaded=await adapter.run(load);
+  assert.deepEqual(loaded.playlistOrderModes,['saved','smart-shuffle']);
+  assert.equal(loaded.playlist.orderMode,'smart-shuffle');
+  assert.deepEqual(requests(),[['/api/set-session',load]]);
+  await assert.rejects(adapter.run({...load,orderMode:'shuffle-anything'}),/Choose saved order or Smart Shuffle/);
+  assert.equal(calls.length,1);
 });
 
 test('a separate playlist preview cannot unlock the previous fixed set', async () => {
